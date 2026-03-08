@@ -1,8 +1,10 @@
-; WingScribe Installer Script
-; Simplified version for testing
+﻿; WingScribe CPU Installer Script
+; Version for systems without NVIDIA GPU
 
 #define AppName "WingScribe"
-#define AppVersion "1.0.0"
+#ifndef AppVersion
+  #define AppVersion "1.0.0"
+#endif
 #define AppPublisher "WingScribe Project"
 #define AppExeName "start_web.bat"
 
@@ -13,7 +15,7 @@ AppPublisher={#AppPublisher}
 DefaultDirName={userdocs}\WingScribe
 DefaultGroupName={#AppName}
 OutputDir=Output
-OutputBaseFilename=WingScribe-Setup-{#AppVersion}
+OutputBaseFilename=WingScribe-Setup-CPU-{#AppVersion}
 Compression=lzma2
 SolidCompression=yes
 AllowNoIcons=yes
@@ -37,28 +39,29 @@ Name: "desktop"; Description: "Desktop shortcut"; Types: default
 Name: "desktop"; Description: "Create desktop shortcut"; GroupDescription: "Additional icons:"; Components: desktop
 
 [Files]
-; Virtual environment with pre-installed packages
-Source: "build\venv\*"; DestDir: "{app}\venv"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: main
+; Embedded Python runtime with pre-installed packages (CPU version)
+Source: "build-cpu\python\*"; DestDir: "{app}\python"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: main
 
 ; WingScribe source code
-Source: "build\src\*"; DestDir: "{app}\src"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: main
-Source: "build\config\*"; DestDir: "{app}\config"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: main
-Source: "build\scripts\*"; DestDir: "{app}\scripts"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: main
+Source: "build-cpu\src\*"; DestDir: "{app}\src"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: main
+Source: "build-cpu\config\*"; DestDir: "{app}\config"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: main
+Source: "build-cpu\scripts\*"; DestDir: "{app}\scripts"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: main
 
 ; IOC bird reference data (required for species recognition)
-Source: "build\data\references\*"; DestDir: "{app}\data\references"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: main
+Source: "build-cpu\data\references\*"; DestDir: "{app}\data\references"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: main
 
 ; Tools
 Source: "tools\exiftool.exe"; DestDir: "{app}\tools"; Flags: ignoreversion; Components: main
+Source: "tools\exiftool_files\*"; DestDir: "{app}\tools\exiftool_files"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: main
 
 ; Documentation
-Source: "build\README.md"; DestDir: "{app}"; Flags: ignoreversion; Components: main
-Source: "build\CLAUDE.md"; DestDir: "{app}"; Flags: ignoreversion; Components: main
-Source: "build\requirements.txt"; DestDir: "{app}"; Flags: ignoreversion; Components: main
+Source: "build-cpu\README.md"; DestDir: "{app}"; Flags: ignoreversion; Components: main
+Source: "build-cpu\CLAUDE.md"; DestDir: "{app}"; Flags: ignoreversion; Components: main
+Source: "build-cpu\requirements.txt"; DestDir: "{app}"; Flags: ignoreversion; Components: main
 
 [Files]
 ; YOLO model files
-Source: "build\data\models\*"; DestDir: "{app}\data\models"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "build-cpu\data\models\*"; DestDir: "{app}\data\models"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Dirs]
 ; Create data directories
@@ -84,9 +87,9 @@ Filename: "{app}\scripts\start_web.bat"; Description: "Launch WingScribe Web Ser
 
 [UninstallDelete]
 ; Delete all application files and user data
-Type: filesandordirs; Name: "{app}\venv"
 Type: filesandordirs; Name: "{app}\src"
 Type: filesandordirs; Name: "{app}\config"
 Type: filesandordirs; Name: "{app}\scripts"
 Type: filesandordirs; Name: "{app}\tools"
 Type: filesandordirs; Name: "{app}\data"
+

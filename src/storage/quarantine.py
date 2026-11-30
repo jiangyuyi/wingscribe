@@ -25,6 +25,7 @@ class QuarantineJournal:
             with closing(sqlite3.connect(self.store.db_path.as_uri()+'?mode=ro', uri=True)) as source:
                 with closing(sqlite3.connect(backup)) as target:
                     source.backup(target)
+                    target.execute('PRAGMA journal_mode=DELETE')
                     if target.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
                         raise RuntimeError('Quarantine backup integrity check failed')
             conn.execute('CREATE TABLE quarantine_schema (version INTEGER PRIMARY KEY CHECK(version=1))')

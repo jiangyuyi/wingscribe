@@ -27,13 +27,11 @@ from src.core.quality import QualityEvaluator, QualityResult
 from src.core.processor import ImageProcessor
 from src.recognition.inference_local import LocalBirdRecognizer
 from src.recognition.inference_dongniao import DongniaoRecognizer
-from src.recognition.inference_api import APIBirdRecognizer
 from src.metadata.exif_writer import ExifWriter
 from src.utils.config_loader import load_config, validate_paths_config
 from src.utils.env_check import check_system_dependencies
 
 from src.core.io.local import LocalProvider, SecurityViolationError
-from src.core.io.temp_manager import TempFileManager
 from src.core.io.path_generator import PathGenerator
 from src.core.io.path_parser import PathParser
 from src.core.io.path_utils import is_within_directory
@@ -392,7 +390,7 @@ class WingScribePipeline:
         if mode == 'local':
             conf = rec_config.get('local', {})
             self.recognizer = LocalBirdRecognizer(
-                model_name=conf.get('model_type', 'bioclip'),
+                model_name=conf.get('model_type', 'bioclip-2'),
                 device=self.device,
                 hf_mirror=hf_mirror
             )
@@ -402,12 +400,6 @@ class WingScribePipeline:
                 api_key=conf.get('key'),
                 api_url=conf.get('url')
             )
-        elif mode == 'api':
-             conf = rec_config.get('api', {})
-             self.recognizer = APIBirdRecognizer(
-                 api_key=conf.get('key'),
-                 api_url=conf.get('url')
-             )
         else:
             logging.error(f"Unknown recognition mode: {mode}")
             raise ValueError(f"Unknown recognition mode: {mode}")
@@ -1068,10 +1060,22 @@ class WingScribePipeline:
                 # Find the correct source_root for PathParser
                 # Use the longest matching source root
                 source_root_abs = None
-                for src_root in sorted(source_roots, key=lambda root: len(Path(root).parts), reverse=True):
-                    if src_root and is_within_directory(path_str, src_root):
-                        source_root_abs = Path(src_root)
+                structure_pattern = None
+                for src in sorted(
+                    [s for s in self.config.get('paths', {}).get('sources', []) if s.get('enabled', True) and s.get('path')],
+                    key=lambda s: len(Path(s['path']).parts),
+                    reverse=True,
+                ):
+                    if is_within_directory(path_str, src['path']):
+                        source_root_abs = Path(src['path'])
+                        structure_pattern = src.get('structure_pattern')
                         break
+
+                if source_root_abs is None:
+                    for src_root in sorted(source_roots, key=lambda root: len(Path(root).parts), reverse=True):
+                        if src_root and is_within_directory(path_str, src_root):
+                            source_root_abs = Path(src_root)
+                            break
 
                 if source_root_abs is None:
                     # Fallback: use source_dir or path_str itself
@@ -1082,7 +1086,7 @@ class WingScribePipeline:
                 if not self._source_exists(provider, path_str, failures):
                     continue
 
-                parser = PathParser(source_root_abs, None)
+                parser = PathParser(source_root_abs, structure_pattern)
 
                 # Get output directory to exclude
                 exclude_dirs = [self.output_root] if self.output_root else []

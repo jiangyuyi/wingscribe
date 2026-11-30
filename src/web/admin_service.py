@@ -1,6 +1,7 @@
 import gc
 import os
 import shutil
+import sqlite3
 from pathlib import Path
 from src.metadata.taxonomy_catalogue import ensure_taxonomy
 
@@ -48,12 +49,47 @@ def get_scan_history(create_db_manager):
         manager.close()
 
 
-def download_raw():
-    return {"error": "Use context menu to save image"}
-
-
-def reset_system(config, base_dir, db_path, processed_dir, init_app_db, create_db_manager, logger):
+def _has_unresolved_quarantine(db_path: Path) -> bool:
+    if not db_path.exists():
+        return False
+    conn = sqlite3.connect(db_path, timeout=30.0)
     try:
+        has_table = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='quarantine_items'"
+        ).fetchone()
+        if not has_table:
+            return False
+        unresolved = conn.execute(
+            "SELECT 1 FROM quarantine_items WHERE state != 'restored' LIMIT 1"
+        ).fetchone()
+        return unresolved is not None
+    except sqlite3.DatabaseError:
+        return False
+    finally:
+        conn.close()
+
+
+def reset_system(
+    config,
+    base_dir,
+    db_path,
+    processed_dir,
+    init_app_db,
+    create_db_manager,
+    logger,
+    task_manager=None,
+    culling_service=None,
+):
+    if task_manager is not None and getattr(task_manager, "is_running", False):
+        return {"status": "error", "detail": "流水线正在运行，请先停止后再重置系统"}
+    if culling_service is not None and getattr(culling_service, "current", {}).get("running"):
+        return {"status": "error", "detail": "选片任务正在运行，请等待完成后再重置系统"}
+    try:
+        if _has_unresolved_quarantine(db_path):
+            return {
+                "status": "error",
+                "detail": "存在尚未恢复的隔离原片，请先在选片页面恢复隔离原片后再重置系统",
+            }
         source_paths = []
         sources_config = config.get("paths", {}).get("sources", [])
         for src in sources_config:
@@ -74,8 +110,13 @@ def reset_system(config, base_dir, db_path, processed_dir, init_app_db, create_d
                     os.remove(temp_path)
                 os.rename(db_path, temp_path)
                 os.remove(temp_path)
-            except Exception:
-                pass
+                for suffix in ("-wal", "-shm"):
+                    sidecar = Path(str(db_path) + suffix)
+                    if sidecar.exists():
+                        sidecar.unlink()
+            except Exception as exc:
+                logger.error("Failed to remove database during reset: %s", exc)
+                return {"status": "error", "detail": f"无法删除数据库文件，请检查是否有进程占用: {exc}"}
 
         processed_abs = processed_dir.absolute()
         if processed_dir.exists() and processed_abs not in protected_paths:

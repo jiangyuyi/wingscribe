@@ -132,11 +132,13 @@ class CullingWeb:
         return dict(current=current,jobs=jobs)
 
     def snapshot(self, sid):
-        if not self._read('SELECT id FROM culling_snapshots WHERE id=?',(sid,)):
+        if not self._read('SELECT id FROM culling_snapshots WHERE id=?', (sid,)):
             raise LookupError('分析结果不存在')
         result = self.store.get_snapshot(sid)
-        result['decisions'] = {v:self.store.get_decision(v) for v in result['version_map'].values()}
-        result['modes'] = {g['group_id']:self.store.get_mode(sid,g['group_id']) for g in result['report']['groups']}
+        if not result:
+            raise LookupError('分析结果不存在')
+        result['decisions'] = self.store.get_decisions(list(result['version_map'].values()))
+        result['modes'] = self.store.get_group_modes(sid, [g['group_id'] for g in result['report']['groups']])
         return result
 
     def _read_version(self, snapshot, version_id):
@@ -194,18 +196,58 @@ class CullingWeb:
 
     def media(self, sid, version_id, crop):
         from PIL import Image
-        snapshot = self.snapshot(sid)
-        frame, _, key = self._read_version(snapshot, version_id)
+        if not self._read('SELECT id FROM culling_snapshots WHERE id=?', (sid,)):
+            raise LookupError('分析结果不存在')
+        snapshot = self.store.get_snapshot(sid)
+        if not snapshot:
+            raise LookupError('分析结果不存在')
+        if version_id not in snapshot['version_map'].values():
+            raise LookupError('照片不属于此次分析')
+        key = next(k for k, v in snapshot['version_map'].items() if v == version_id)
         bounds = snapshot['report']['items'][key]['evidence']['bounds']
         if crop and not bounds:
             raise LookupError('没有有效主体区域')
+
+        cache_dir = self.runtime.db_path.parent / 'cache' / 'culling'
+        suffix = 'png' if crop else 'jpg'
+        tag = 'crop_' + hashlib.md5(json.dumps(bounds).encode('utf-8')).hexdigest()[:8] if crop else 'thumb'
+        cache_file = cache_dir / f'{version_id}_{tag}.{suffix}'
+        content_type = 'image/png' if crop else 'image/jpeg'
+
+        rows = self._read(
+            '''SELECT a.relative_path, s.root_path, v.size_bytes, v.mtime_ns
+               FROM asset_versions v
+               JOIN assets a ON a.id=v.asset_id
+               JOIN asset_sources s ON s.id=a.source_id
+               WHERE v.id=?''',
+            (version_id,),
+        )
+        if rows:
+            row = rows[0]
+            root = Path(row['root_path']).resolve()
+            src_path = (root / row['relative_path']).resolve()
+            if not src_path.is_relative_to(root) or not any(src_path.is_relative_to(r) for r in self.sources()):
+                raise ValueError('照片已不在启用的来源范围内')
+            if cache_file.is_file() and src_path.is_file():
+                st = src_path.stat()
+                if st.st_size == row['size_bytes'] and st.st_mtime_ns == row['mtime_ns']:
+                    return cache_file.read_bytes(), content_type
+                cache_file.unlink(missing_ok=True)
+
+        frame, _, _ = self._read_version(snapshot, version_id)
         pixels = frame.crop(bounds)[0] if crop else frame.pixels
         image = Image.fromarray(pixels)
         if not crop:
-            image.thumbnail((900,600))
+            image.thumbnail((900, 600))
         output = io.BytesIO()
-        image.save(output,format='PNG' if crop else 'JPEG')
-        return output.getvalue(), 'image/png' if crop else 'image/jpeg'
+        image.save(output, format='PNG' if crop else 'JPEG')
+        data = output.getvalue()
+        try:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            cache_file.write_bytes(data)
+        except OSError:
+            pass
+        return data, content_type
 
     def subject_preview(self, sid: str, version_id: str, index: int | None):
         from PIL import Image, ImageDraw

@@ -15,6 +15,7 @@ data/evaluation/
 *.log
 *.whl
 config/secrets.yaml
+config/settings.yaml
 .claude/
 nul
 

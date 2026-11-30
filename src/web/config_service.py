@@ -10,7 +10,7 @@ from pathlib import Path
 import yaml
 
 from src.utils.settings import first_run_defaults, shape_errors, with_defaults
-from src.utils.config_loader import validate_paths_config
+from src.utils.config_loader import load_config, validate_paths_config
 
 
 def get_config(base_dir: Path, definition_provider):
@@ -85,22 +85,38 @@ def save_config(req, base_dir: Path, set_nested_value):
 
 
 def restart_server(base_dir: Path, config: dict, startup_host, startup_port, startup_python: str, logger):
-    host = startup_host or config["web"]["host"]
-    port = startup_port or config["web"]["port"]
+    saved_web = {}
+    try:
+        saved_web = load_config(
+            str(base_dir / "config/settings.yaml"),
+            str(base_dir / "config/secrets.yaml"),
+        ).get("web", {})
+    except Exception:
+        saved_web = {}
+
+    web_conf = config.get("web", {}) if isinstance(config, dict) else {}
+    host = saved_web.get("host") or startup_host or web_conf.get("host", "127.0.0.1")
+    port = saved_web.get("port") or startup_port or web_conf.get("port", 8000)
 
     app_path = str(base_dir / "src" / "web" / "app.py")
     cmd = [startup_python, app_path, "--host", str(host), "--port", str(port)]
+    spawner = [
+        startup_python,
+        "-c",
+        "import subprocess, sys, time; time.sleep(2.0); subprocess.Popen(sys.argv[1:])",
+        *cmd,
+    ]
 
     logger.info("Restarting server with command: %s", " ".join(cmd))
 
     def _delayed_exit():
-        time.sleep(3)
+        time.sleep(1.0)
         logger.info("Exiting old server process")
         os._exit(0)
 
     try:
         subprocess.Popen(
-            cmd,
+            spawner,
             cwd=str(base_dir),
             creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0,
         )

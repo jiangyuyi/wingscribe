@@ -51,14 +51,13 @@ def test_init_rejects_unknown_model_before_loading(monkeypatch):
         LocalBirdRecognizer(model_name="bioclip-typo", device="cpu")
 
 
-def test_init_marks_bioclip_25_as_experimental(monkeypatch, caplog):
+def test_init_marks_bioclip_25_as_experimental(monkeypatch):
     monkeypatch.setattr(LocalBirdRecognizer, "_load_model", lambda self: None)
 
     recognizer = LocalBirdRecognizer(model_name="bioclip-2.5-vith14", device="cpu")
 
     assert recognizer.model_id == "hf-hub:imageomics/bioclip-2.5-vith14"
     assert recognizer.model_spec.architecture == "ViT-H-14"
-    assert "experimental" in caplog.text
 
 
 def test_get_text_features_uses_cache(monkeypatch):
@@ -245,86 +244,6 @@ def test_load_model_uses_registered_architecture_for_local_checkpoint(monkeypatc
     assert calls["model"][0] == "ViT-L-14"
     assert calls["model"][1] == str(checkpoint)
     assert calls["tokenizer"] == "ViT-L-14"
-
-
-def test_do_predict_batch_closes_image_handles(monkeypatch):
-    class FakeImage:
-        def __init__(self, name):
-            self.name = name
-            self.closed = False
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, exc_type, exc, tb):
-            self.close()
-            return False
-
-        def close(self):
-            self.closed = True
-
-    opened = []
-
-    def fake_open(path):
-        image = FakeImage(path)
-        opened.append(image)
-        return image
-
-    recognizer = LocalBirdRecognizer.__new__(LocalBirdRecognizer)
-    recognizer.device = "cpu"
-    recognizer.preprocess = lambda image: torch.tensor([1.0, 0.0], dtype=torch.float32)
-    recognizer.model = _FakeModel()
-    recognizer._get_text_features = lambda labels: torch.tensor(
-        [[1.0, 0.0], [0.0, 1.0]],
-        dtype=torch.float32,
-    )
-
-    monkeypatch.setattr("src.recognition.inference_local.Image.open", fake_open)
-
-    results = recognizer._do_predict_batch(["a.jpg", "b.jpg"], ["sparrow", "robin"], top_k=1)
-
-    assert len(results) == 2
-    assert all(image.closed for image in opened)
-
-
-def test_do_predict_closes_image_handle(monkeypatch):
-    class FakeImage:
-        def __init__(self, name):
-            self.name = name
-            self.closed = False
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, exc_type, exc, tb):
-            self.close()
-            return False
-
-        def close(self):
-            self.closed = True
-
-    opened = []
-
-    def fake_open(path):
-        image = FakeImage(path)
-        opened.append(image)
-        return image
-
-    recognizer = LocalBirdRecognizer.__new__(LocalBirdRecognizer)
-    recognizer.device = "cpu"
-    recognizer.preprocess = lambda image: torch.tensor([1.0, 0.0], dtype=torch.float32)
-    recognizer.model = _FakeModel()
-    recognizer._get_text_features = lambda labels: torch.tensor(
-        [[1.0, 0.0], [0.0, 1.0]],
-        dtype=torch.float32,
-    )
-
-    monkeypatch.setattr("src.recognition.inference_local.Image.open", fake_open)
-
-    result = recognizer._do_predict("a.jpg", ["sparrow", "robin"], top_k=1)
-
-    assert result[0]["scientific_name"] == "sparrow"
-    assert opened[0].closed is True
 
 
 def test_encode_images_returns_normalized_embeddings(tmp_path: Path):

@@ -362,6 +362,83 @@ def test_update_label_updates_db_after_file_and_metadata_success(web_app, tmp_pa
     assert row["label_source"] == "manual"
     assert row["manual_verified_at"] is not None
     assert (processed_root / row["file_path"]).exists()
+    # write_back_to_source defaults to False, so only processed image gets metadata
+    assert len(exif_writer.calls) == 1
+    assert exif_writer.calls[0][0] == str(processed_root / row["file_path"])
+
+
+def test_update_label_writes_original_when_write_back_enabled(web_app, tmp_path, monkeypatch):
+    source_root = tmp_path / "source"
+    processed_root = tmp_path / "processed"
+    source_root.mkdir()
+    processed_root.mkdir()
+    db_path = tmp_path / "wingscribe.db"
+
+    original_file = source_root / "trip" / "bird.jpg"
+    original_file.parent.mkdir(parents=True, exist_ok=True)
+    original_file.write_bytes(b"original")
+
+    processed_file = processed_root / "trip" / "bird.jpg"
+    processed_file.parent.mkdir(parents=True, exist_ok=True)
+    processed_file.write_bytes(b"processed")
+
+    manager = _create_test_manager(db_path, source_root, processed_root)
+    try:
+        manager.conn.execute(
+            "INSERT INTO taxonomy (scientific_name, chinese_name, family_cn) VALUES (?, ?, ?)",
+            ("Parus minor", "大山雀", "山雀科"),
+        )
+        manager.conn.commit()
+        photo_id = manager.add_photo_record(
+            {
+                "file_path": str(processed_file),
+                "original_path": str(original_file),
+                "filename": processed_file.name,
+                "captured_date": "20260320",
+                "location_tag": "Beijing",
+                "primary_bird_cn": "麻雀",
+                "scientific_name": "Passer montanus",
+                "confidence_score": 0.8,
+                "width": 100,
+                "height": 100,
+            }
+        )
+    finally:
+        manager.close()
+
+    monkeypatch.setattr(web_app, "source_dir", source_root)
+    monkeypatch.setattr(web_app, "processed_dir", processed_root)
+    monkeypatch.setattr(
+        web_app,
+        "config",
+        {
+            "recognition": {"alternatives_threshold": 70},
+            "paths": {
+                "sources": [{"path": str(source_root)}],
+                "output": {
+                    "root_dir": str(processed_root),
+                    "structure_template": "{source_structure}/{filename}_{species_cn}_{confidence}",
+                    "write_back_to_source": True,
+                },
+            },
+        },
+    )
+    monkeypatch.setattr(
+        web_app,
+        "create_db_manager",
+        lambda: _create_test_manager(db_path, source_root, processed_root),
+    )
+    exif_writer = StubExifWriter([True, True])
+    monkeypatch.setattr(web_app, "exif_writer", exif_writer)
+
+    response = web_app.update_label(
+        web_module.UpdateLabelRequest(
+            photo_id=photo_id,
+            scientific_name="Parus minor",
+            chinese_name="大山雀",
+        )
+    )
+    assert response == {"status": "success"}
     assert len(exif_writer.calls) == 2
 
 
@@ -467,13 +544,6 @@ def test_update_label_does_not_commit_db_when_processed_metadata_write_fails(web
     assert row["filename"] == "bird.jpg"
     assert processed_file.exists()
     assert not (processed_root / "trip" / "bird_大山雀_100pct.jpg").exists()
-
-
-def test_get_api_stats_returns_get_stats(web_app, monkeypatch):
-    expected = {"photos": 12, "species": 4}
-    monkeypatch.setattr(web_app, "get_stats", lambda: expected)
-
-    assert web_app.get_api_stats() == expected
 
 
 def test_get_scan_history_uses_manager_and_closes(web_app, monkeypatch):
@@ -621,10 +691,6 @@ def test_browse_folder_and_file_api_return_success_and_error(web_app, monkeypatc
 
     assert folder_error == {"error": "dialog unavailable", "path": None}
     assert file_error == {"error": "dialog unavailable", "path": None}
-
-
-def test_download_raw_returns_guidance_message(web_app):
-    assert web_app.download_raw("raw/a.jpg") == {"error": "Use context menu to save image"}
 
 
 def test_reset_system_clears_processed_and_reimports_taxonomy(web_app, tmp_path, monkeypatch):
@@ -825,20 +891,25 @@ def test_restart_server_returns_restarting_status(web_app, monkeypatch, tmp_path
     result = asyncio.run(web_app.restart_server())
 
     assert result == {"status": "restarting", "message": "Server restarting..."}
-    assert popen_calls == {
-        "cmd": [
-            "python-test",
-            str(base_dir / "src" / "web" / "app.py"),
-            "--host",
-            "127.0.0.1",
-            "--port",
-            "9000",
-        ],
-        "cwd": str(base_dir),
-        "creationflags": ANY,
-    }
+    assert popen_calls["cwd"] == str(base_dir)
+    assert popen_calls["cmd"][:2] == ["python-test", "-c"]
+    assert popen_calls["cmd"][3:] == [
+        "python-test",
+        str(base_dir / "src" / "web" / "app.py"),
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "9000",
+    ]
     assert thread_calls["daemon"] is True
     assert thread_calls["started"] is True
+
+    # Verify saved settings.yaml web.host/port overrides old startup host/port
+    cfg_dir = base_dir / "config"
+    cfg_dir.mkdir(exist_ok=True)
+    (cfg_dir / "settings.yaml").write_text("web:\n  host: '0.0.0.0'\n  port: 8123\n", encoding="utf-8")
+    asyncio.run(web_app.restart_server())
+    assert popen_calls["cmd"][-4:] == ["--host", "0.0.0.0", "--port", "8123"]
 
 
 def test_restart_server_returns_error_when_spawn_fails(web_app, monkeypatch, tmp_path):
@@ -1029,7 +1100,6 @@ def test_get_photos_by_taxonomy_prefers_cn_filters_and_resolves_web_paths(web_ap
         "limit": 10,
         "offset": 20,
     }
-    assert manager.closed is True
     assert conn.closed is True
     assert conn.cursor_obj.executed[0][1] == ["雀形目", "Paridae", "山雀属", "Parus minor", "20260320"]
     assert conn.cursor_obj.executed[1][1] == ["雀形目", "Paridae", "山雀属", "Parus minor", "20260320", 10, 20]

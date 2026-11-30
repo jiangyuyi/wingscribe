@@ -8,6 +8,7 @@ import json
 from copy import deepcopy
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 from fastapi import FastAPI, Request, HTTPException, WebSocket
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -20,14 +21,13 @@ BASE_DIR = Path(__file__).parent.parent.parent.absolute()
 sys.path.append(str(BASE_DIR))
 
 from src.metadata.exif_writer import ExifWriter
+from src.metadata.taxonomy_catalogue import current_release
 from src.utils.config_loader import load_config, validate_paths_config
 from src.utils.settings import first_run_defaults, with_defaults
 import yaml
 from src.core.io.path_generator import PathGenerator
-from src.web.routes.recognition import router as recognition_router
 from src.web.routes.culling import router as culling_router
 from src.web.culling_service import CullingWeb
-from src.web import task_manager as task_manager_module
 from src.web.task_manager import TaskManager as ExtractedTaskManager
 from src.web import taxonomy_service
 from src.web import pipeline_service
@@ -40,8 +40,6 @@ from src.web.config_helpers import (
 from src.web import path_helpers
 from src.web import config_service
 from src.web import location_service
-from src.recognition.cloud.factory import RecognizerFactory
-from src.recognition.batch import BatchRecognitionService
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -124,9 +122,16 @@ class WebRuntime:
             if self.task_manager.is_running:
                 self.task_manager.stop()
                 await asyncio.to_thread(self.task_manager.wait)
-            await app.state.batch_service.close()
-            app.state.recognizer_factory.clear_local_cache()
             logger.info("Application shutting down...")
+
+
+    async def same_origin_write(self, request: Request, call_next):
+        origin = request.headers.get("origin")
+        if request.method not in ("GET", "HEAD", "OPTIONS") and origin:
+            parsed = urlsplit(origin)
+            if parsed.netloc != request.url.netloc or parsed.scheme != request.url.scheme:
+                return JSONResponse(status_code=403, content={"detail": "不接受跨站写入请求"})
+        return await call_next(request)
 
 
     async def require_configuration(self, request: Request, call_next):
@@ -203,46 +208,46 @@ class WebRuntime:
 
         conn = self.get_db_conn()
         cursor = conn.cursor()
-    
-        query_parts = []
-        params = []
-    
-        if q:
-            query_parts.append('(primary_bird_cn LIKE ? OR scientific_name LIKE ? OR location_tag LIKE ? OR captured_date LIKE ?)')
-            params.extend([f"%{q}%", f"%{q}%", f"%{q}%", f"%{q}%"])
-    
-        if filter == 'uncertain':
-            query_parts.append('(primary_bird_cn = ? OR scientific_name = ?)')
-            params.extend(['待确认鸟种', 'Uncertain'])
-    
-        if date:
-            query_parts.append('captured_date = ?')
-            params.append(date)
-    
-        where_clause = "WHERE " + " AND ".join(query_parts) if query_parts else ""
-    
-        # Get total count for pagination
-        count_sql = f'SELECT COUNT(*) FROM photos {where_clause}'
-        cursor.execute(count_sql, params)
-        total_count = cursor.fetchone()[0]
-    
-        # Get photos
-        sql = f'SELECT * FROM photos {where_clause} ORDER BY captured_date DESC, id DESC LIMIT ? OFFSET ?'
-        cursor.execute(sql, params + [limit, offset])
-        photos = cursor.fetchall()
-    
-        display_photos = []
-        for p in photos:
-            p_dict = dict(p)
-            p_dict['web_raw_path'] = self.resolve_web_path(p_dict.get('original_path'))
-            p_dict['web_processed_path'] = self.resolve_processed_web_path(p_dict.get('file_path'))
-            display_photos.append(p_dict)
+        try:
+            query_parts = []
+            params = []
 
-        # Get available dates for filter dropdown
-        cursor.execute("SELECT DISTINCT captured_date FROM photos ORDER BY captured_date DESC")
-        available_dates = [row[0] for row in cursor.fetchall() if row[0]]
+            if q:
+                query_parts.append('(primary_bird_cn LIKE ? OR scientific_name LIKE ? OR location_tag LIKE ? OR captured_date LIKE ?)')
+                params.extend([f"%{q}%", f"%{q}%", f"%{q}%", f"%{q}%"])
 
-        conn.close()
+            if filter == 'uncertain':
+                query_parts.append('(primary_bird_cn = ? OR scientific_name = ?)')
+                params.extend(['待确认鸟种', 'Uncertain'])
+
+            if date:
+                query_parts.append('captured_date = ?')
+                params.append(date)
+
+            where_clause = "WHERE " + " AND ".join(query_parts) if query_parts else ""
+
+            # Get total count for pagination
+            count_sql = f'SELECT COUNT(*) FROM photos {where_clause}'
+            cursor.execute(count_sql, params)
+            total_count = cursor.fetchone()[0]
+
+            # Get photos
+            sql = f'SELECT * FROM photos {where_clause} ORDER BY captured_date DESC, id DESC LIMIT ? OFFSET ?'
+            cursor.execute(sql, params + [limit, offset])
+            photos = cursor.fetchall()
+
+            display_photos = []
+            for p in photos:
+                p_dict = dict(p)
+                p_dict['web_raw_path'] = self.resolve_web_path(p_dict.get('original_path'))
+                p_dict['web_processed_path'] = self.resolve_processed_web_path(p_dict.get('file_path'))
+                display_photos.append(p_dict)
+
+            # Get available dates for filter dropdown
+            cursor.execute("SELECT DISTINCT captured_date FROM photos ORDER BY captured_date DESC")
+            available_dates = [row[0] for row in cursor.fetchall() if row[0]]
+        finally:
+            conn.close()
     
         # Pagination helpers
         has_next = (offset + limit) < total_count
@@ -287,8 +292,17 @@ class WebRuntime:
         return admin_service.get_scan_history(self.create_db_manager)
 
 
+    def _get_culling_service(self):
+        app = getattr(self, "app", None)
+        return getattr(getattr(app, "state", None), "culling", None)
+
+
     def start_pipeline(self, req: StartPipelineRequest):
-        return pipeline_service.start_pipeline(self.task_manager, req)
+        return pipeline_service.start_pipeline(
+            self.task_manager,
+            req,
+            culling_service=self._get_culling_service(),
+        )
 
 
     def get_folder_tree(self):
@@ -298,7 +312,12 @@ class WebRuntime:
 
     def get_folder_children(self, full_path: str):
         """获取指定路径的子目录（懒加载）"""
-        return pipeline_service.get_folder_children(full_path, logger, self._build_folder_tree)
+        return pipeline_service.get_folder_children(
+            full_path,
+            logger,
+            self._build_folder_tree,
+            source_dirs=self.source_dirs,
+        )
 
 
     def _build_folder_tree(self, root_path: Path, recursive: bool, base_rel_path: str = "", max_depth: int = 5, current_depth: int = 0):
@@ -321,7 +340,13 @@ class WebRuntime:
 
     def start_pipeline_by_folders(self, req: StartPipelineByFoldersRequest):
         """按文件夹执行 Pipeline"""
-        return pipeline_service.start_pipeline_by_folders(self.task_manager, req, logger)
+        return pipeline_service.start_pipeline_by_folders(
+            self.task_manager,
+            req,
+            logger,
+            source_dirs=self.source_dirs,
+            culling_service=self._get_culling_service(),
+        )
 
 
     def pipeline_status(self):
@@ -349,10 +374,6 @@ class WebRuntime:
             pass
 
 
-    def download_raw(self, path: str):
-        return admin_service.download_raw()
-
-
     def reset_system(self):
         return admin_service.reset_system(
             self.config,
@@ -362,6 +383,8 @@ class WebRuntime:
             self.init_app_db,
             self.create_db_manager,
             logger,
+            task_manager=self.task_manager,
+            culling_service=self._get_culling_service(),
         )
 
 
@@ -551,31 +574,55 @@ class WebRuntime:
                 if not self.exif_writer.write_metadata(final_processed_path, tags):
                     raise RuntimeError("Failed to update metadata for processed image")
 
+            write_back_to_source = bool(
+                self.config.get("paths", {}).get("output", {}).get("write_back_to_source", False)
+            )
             original_path = photo.get('original_path')
-            if original_path and os.path.exists(original_path):
+            if write_back_to_source and original_path and os.path.exists(original_path):
                 source_tags = tags.copy()
                 source_tags["IPTC:Keywords"] = source_tags["IPTC:Keywords"] + ["WingScribe"]
                 if not self.exif_writer.write_metadata(original_path, source_tags):
                     raise RuntimeError("Failed to update metadata for original image")
 
-            manager.conn.execute(
-                '''
-                UPDATE photos
-                SET scientific_name = ?, primary_bird_cn = ?, confidence_score = ?,
-                    file_path = ?, filename = ?, label_source = 'manual',
-                    manual_verified_at = CURRENT_TIMESTAMP
-                WHERE id = ?
-                ''',
-                (
-                    req.scientific_name,
-                    req.chinese_name,
-                    1.0,
-                    stored_processed_path,
-                    stored_filename,
-                    req.photo_id
+            with manager._write_lock:
+                release = current_release(manager.conn)
+                taxonomy_version = release["version"] if release else "legacy-unversioned"
+                manager.conn.execute(
+                    '''
+                    UPDATE photos
+                    SET scientific_name = ?, primary_bird_cn = ?, confidence_score = ?,
+                        file_path = ?, filename = ?, label_source = 'manual',
+                        manual_verified_at = CURRENT_TIMESTAMP, taxonomy_version = ?
+                    WHERE id = ?
+                    ''',
+                    (
+                        req.scientific_name,
+                        req.chinese_name,
+                        1.0,
+                        stored_processed_path,
+                        stored_filename,
+                        taxonomy_version,
+                        req.photo_id
+                    )
                 )
-            )
-            manager.conn.commit()
+                if moved_from and final_processed_path and moved_from != final_processed_path:
+                    has_pub = manager.conn.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='archive_publications'"
+                    ).fetchone()
+                    if has_pub:
+                        manager.conn.execute(
+                            "UPDATE archive_publications SET final_path = ? WHERE final_path = ?",
+                            (final_processed_path, moved_from),
+                        )
+                    has_det = manager.conn.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='detections'"
+                    ).fetchone()
+                    if has_det:
+                        manager.conn.execute(
+                            "UPDATE detections SET output_path = ? WHERE output_path = ?",
+                            (final_processed_path, moved_from),
+                        )
+                manager.conn.commit()
 
             if old_scientific_name:
                 manager.update_species_stats_for_photo(old_scientific_name)
@@ -679,14 +726,12 @@ def create_app(base_dir: Path = BASE_DIR, *, config_override=None) -> FastAPI:
     runtime.app = app
     app.state.runtime = runtime
     app.state.culling = CullingWeb(runtime)
-    app.state.recognizer_factory = RecognizerFactory.configured(runtime.config)
-    app.state.batch_service = BatchRecognitionService(recognizer_factory=app.state.recognizer_factory)
-    app.include_router(recognition_router)
     app.include_router(culling_router)
     static_dir = BASE_DIR / "src/web/static"
     if static_dir.exists():
         app.mount("/lib", StaticFiles(directory=str(static_dir), follow_symlink=True), name="lib")
     app.middleware("http")(runtime.require_configuration)
+    app.middleware("http")(runtime.same_origin_write)
     app.get("/raw/{path:path}")(runtime.serve_raw_file)
     app.get("/processed/{path:path}")(runtime.serve_processed_file)
     app.get("/", response_class=HTMLResponse)(runtime.index)
@@ -700,9 +745,8 @@ def create_app(base_dir: Path = BASE_DIR, *, config_override=None) -> FastAPI:
     app.get("/api/pipeline/status")(runtime.pipeline_status)
     app.post("/api/pipeline/stop")(runtime.stop_pipeline)
     app.websocket("/ws/progress")(runtime.websocket_endpoint)
-    app.get("/download_raw")(runtime.download_raw)
     app.post("/api/admin/reset")(runtime.reset_system)
-    app.get("/api/admin/rebuild_stats")(runtime.rebuild_species_stats)
+    app.post("/api/admin/rebuild_stats")(runtime.rebuild_species_stats)
     app.get("/api/search_species")(runtime.search_species)
     app.get("/api/taxonomy/tree")(runtime.get_taxonomy_tree)
     app.get("/api/taxonomy/stats")(runtime.get_taxonomy_stats)

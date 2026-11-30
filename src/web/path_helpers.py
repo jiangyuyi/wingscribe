@@ -6,6 +6,7 @@ from typing import Optional, Sequence
 from fastapi import HTTPException
 from fastapi.responses import FileResponse
 
+from src.core.io.path_utils import is_within_directory
 from src.metadata.ioc_manager import IOCManager
 
 
@@ -33,6 +34,7 @@ def create_db_manager(db_path: Path, source_dir: Optional[Path], processed_dir: 
 def get_db_conn(db_path: Path):
     conn = sqlite3.connect(db_path, timeout=30.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=30000")
     return conn
 
 
@@ -57,7 +59,13 @@ def get_raw_file_response(path: str, source_dirs: Sequence[Path]):
     if source_index < 0 or source_index >= len(source_dirs):
         raise HTTPException(status_code=404, detail=f"File not found: {path}")
 
-    full_path = source_dirs[source_index] / relative_path.replace("/", os.sep)
+    if not relative_path or is_absolute_path(relative_path):
+        raise HTTPException(status_code=404, detail=f"File not found: {path}")
+
+    source_root = source_dirs[source_index]
+    full_path = source_root / relative_path.replace("/", os.sep)
+    if not is_within_directory(full_path, source_root):
+        raise HTTPException(status_code=404, detail=f"File not found: {path}")
     if full_path.exists() and full_path.is_file():
         return FileResponse(full_path)
     raise HTTPException(status_code=404, detail=f"File not found: {path}")
@@ -119,8 +127,12 @@ def resolve_web_path(
 
 
 def get_processed_file_response(path: str, processed_dir: Optional[Path]):
-    full_path = processed_dir / path.replace("/", os.sep) if processed_dir else None
-    if full_path and full_path.exists() and full_path.is_file():
+    if not processed_dir or not path or is_absolute_path(path):
+        raise HTTPException(status_code=404, detail=f"File not found: {path}")
+    full_path = processed_dir / path.replace("/", os.sep)
+    if not is_within_directory(full_path, processed_dir):
+        raise HTTPException(status_code=404, detail=f"File not found: {path}")
+    if full_path.exists() and full_path.is_file():
         return FileResponse(full_path)
     raise HTTPException(status_code=404, detail=f"File not found: {path}")
 
@@ -147,8 +159,10 @@ def resolve_processed_web_path(
         norm_abs = os.path.normpath(str(abs_path))
         norm_base = os.path.normpath(str(processed_dir)) if processed_dir else None
 
-        if norm_base and norm_abs.startswith(norm_base):
-            rel_part = norm_abs[len(norm_base):].lstrip("/\\")
+        if norm_base and is_within_directory(norm_abs, norm_base):
+            rel_part = os.path.relpath(norm_abs, norm_base)
+            if rel_part == ".":
+                return None
             return f"/processed/{rel_part.replace(os.sep, '/')}"
 
         logger.warning(

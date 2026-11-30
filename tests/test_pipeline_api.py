@@ -20,7 +20,7 @@ def test_task_manager_start_pipeline_starts_background_thread(monkeypatch):
         created_threads.append(thread)
         return thread
 
-    monkeypatch.setattr(web_module.task_manager_module.threading, "Thread", fake_thread)
+    monkeypatch.setattr("src.web.task_manager.threading.Thread", fake_thread)
 
     manager = web_module.ExtractedTaskManager()
     manager.should_stop = True
@@ -46,7 +46,7 @@ def test_task_manager_start_pipeline_by_folders_starts_background_thread(monkeyp
         created_threads.append(thread)
         return thread
 
-    monkeypatch.setattr(web_module.task_manager_module.threading, "Thread", fake_thread)
+    monkeypatch.setattr("src.web.task_manager.threading.Thread", fake_thread)
 
     manager = web_module.ExtractedTaskManager()
     manager.should_stop = True
@@ -103,6 +103,7 @@ def test_start_pipeline_by_folders_endpoint_forwards_request(web_app, monkeypatc
             calls.append((paths, recursive))
             return True
 
+    monkeypatch.setattr(web_app, "source_dirs", [web_module.Path("D:/photos")])
     monkeypatch.setattr(web_app, "task_manager", StubTaskManager())
 
     response = web_app.start_pipeline_by_folders(
@@ -235,12 +236,13 @@ def test_get_folder_tree_uses_enabled_existing_sources_only(web_app, tmp_path, m
     }
 
 
-def test_get_folder_children_returns_one_level_for_absolute_path(web_app, tmp_path):
+def test_get_folder_children_returns_one_level_for_absolute_path(web_app, tmp_path, monkeypatch):
     target = tmp_path / "trip-a"
     target.mkdir()
     (target / "day-1").mkdir()
     (target / "day-2").mkdir()
     (target / ".hidden").mkdir()
+    monkeypatch.setattr(web_app, "source_dirs", [tmp_path])
 
     response = web_app.get_folder_children(str(target))
     expected_base = str(target)
@@ -261,7 +263,8 @@ def test_get_folder_children_returns_one_level_for_absolute_path(web_app, tmp_pa
     }
 
 
-def test_get_folder_children_returns_empty_for_missing_path(web_app, tmp_path):
+def test_get_folder_children_returns_empty_for_missing_path(web_app, tmp_path, monkeypatch):
+    monkeypatch.setattr(web_app, "source_dirs", [tmp_path])
     response = web_app.get_folder_children(str(tmp_path / "missing"))
 
     assert response == {"children": []}

@@ -53,7 +53,7 @@ paths:
 | 参数 | 描述 |
 | :--- | :--- |
 | `root_dir` | 处理后图片的保存目录（**必填，绝对路径**，如 `D:/Photos/Birds/Output`）。 |
-| `write_back_to_source` | `true`: 将 EXIF 数据直接写回**源文件**。`false` (默认): 自动流水线不写原图。人工校对当前仍会写原图，详见 [项目状态](../development/status.md)。 |
+| `write_back_to_source` | `true`: 将 EXIF 数据直接写回**源文件**（同时适用于自动流水线与图库人工校对）。`false` (默认): 不修改原始素材，只写入归档裁切图与数据库。 |
 | `structure_template` | 定义处理后图片的文件夹结构和文件名格式。 |
 
 **模板变量:**
@@ -91,8 +91,8 @@ paths:
 
 | 参数 | 描述 | 选项 |
 | :--- | :--- | :--- |
-| `mode` | 使用的识别引擎。 | `local` (BioCLIP 本地), `api` (旧式 API 客户端，需配置 URL/key), `dongniao` (懂鸟 API) |
-| `region_filter` | 候选词过滤器。`auto` 会根据文件夹名关键词自动切换。 | `null` (全球), `china` (仅中国分布), `auto` |
+| `mode` | 使用的识别引擎。 | `local` (BioCLIP 本地), `dongniao` (懂鸟 API) |
+| `region_filter` | 候选词过滤器。启用 AviList 名录时需在 `paths.china_list_taxonomy_version` 声明匹配版本才生效，否则安全回退全球候选。 | `null` (全球), `china` (仅中国分布), `auto` |
 | `top_k` | 保存的备选物种数量。 | `5` |
 | `alternatives_threshold` | 如果首选结果置信度高于此值 (0-100)，Web 界面将不显示备选建议（认为非常可信）。 | `70` |
 | `low_confidence_threshold` | 低于此分数的匹配将被标记为"不确定"。 | `60` |
@@ -119,7 +119,7 @@ recognition:
 
 | 参数 | 描述 | 默认值 |
 | :--- | :--- | :--- |
-| `host` | Web 服务器监听地址。`0.0.0.0` 表示监听所有网络接口。 | `0.0.0.0` |
+| `host` | Web 服务器监听地址。`127.0.0.1` 表示仅本机，`0.0.0.0` 表示允许局域网访问。 | `127.0.0.1` |
 | `port` | Web 服务器端口。 | `8000` |
 | `log_level` | 日志等级。`info` 仅显示摘要信息，`debug` 显示每张图片的处理详情。 | `info` |
 
@@ -133,15 +133,12 @@ recognition:
 
 ```yaml
 recognition:
-  api:
-    key: "填写服务密钥"
-    url: "填写与旧式 API 客户端协议匹配的服务 URL"
   dongniao:
     key: "填写懂鸟密钥"
     url: "填写实际懂鸟服务 URL"
 ```
 
-根据所选模式只填写所需部分。当前 secrets 样例已使用上述嵌套结构；历史配置中的顶层 `hf_api_key` 和 `dongniao_api_key` 不供流水线实际读取，需手动转入对应嵌套字段。统一 REST 云适配器使用 `cloud.*` 结构，见 [识别 API](../reference/recognition-api.md)。云端线上验证仍未完成。
+仅在使用 `recognition.mode: dongniao` 时填写；`local` 模式无需创建或填写此文件。
 
 ## 3. 启动参数
 
@@ -193,7 +190,7 @@ recognition:
     inference_batch_size: 16
 
 web:
-  host: "0.0.0.0"
+  host: "127.0.0.1"
   port: 8000
   log_level: "info"
 ```
@@ -240,7 +237,7 @@ recognition:
     inference_batch_size: 16
 
 web:
-  host: "0.0.0.0"
+  host: "127.0.0.1"
   port: 8000
 ```
 

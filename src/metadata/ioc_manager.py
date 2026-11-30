@@ -35,6 +35,9 @@ class IOCManager:
     def _create_connection(self):
         conn = sqlite3.connect(str(self._db_file), timeout=30.0, check_same_thread=False)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA busy_timeout=30000")
+        if not self._use_shared_connection_only:
+            conn.execute("PRAGMA journal_mode=WAL")
         return conn
 
     @contextmanager

@@ -7,7 +7,7 @@ python -m pytest
 python -m pytest tests/test_path_parser.py -v
 ```
 
-`pytest.ini` 配置严格标记和 `src` 分支覆盖率。行为变更需补相应测试；不要把历史测试数量写成当前验证结果。安装器变更另外执行 [构建说明](../../installer/README.md) 与 [发布验收](release-checklist.md)。
+`pytest.ini` 配置了严格标记（`--strict-markers`）并默认排除 `tests/packaging/`，以确保日常 TDD 快速反馈。需要统计分支覆盖率时显式传入 `--cov=src --cov-branch --cov-report=term-missing`；安装器安全校验单独运行 `python -m pytest tests/packaging`。行为变更需补相应测试；安装器变更另外执行 [构建说明](../../installer/README.md) 与 [发布验收](release-checklist.md)。
 
 ## 文档变更规则
 

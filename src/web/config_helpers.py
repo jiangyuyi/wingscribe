@@ -25,9 +25,9 @@ def get_config_definition():
                 {
                     "key": "host",
                     "label": "监听地址",
-                    "description": "0.0.0.0 = 允许局域网访问，127.0.0.1 = 仅本机",
+                    "description": "127.0.0.1 = 仅本机（推荐），0.0.0.0 = 允许局域网访问",
                     "type": "string",
-                    "default": "0.0.0.0",
+                    "default": "127.0.0.1",
                 },
                 {
                     "key": "port",
@@ -138,9 +138,9 @@ def get_config_definition():
                 {
                     "key": "mode",
                     "label": "识别模式",
-                    "description": "local/api/dongniao",
+                    "description": "local (本地 BioCLIP) / dongniao (懂鸟 API)",
                     "type": "select",
-                    "options": ["local", "api", "dongniao"],
+                    "options": ["local", "dongniao"],
                     "default": "local",
                 },
                 {

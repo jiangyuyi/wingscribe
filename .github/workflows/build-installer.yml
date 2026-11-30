@@ -55,6 +55,12 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: Run packaging security checks
+        shell: pwsh
+        run: |
+          python -m pip install pytest pyyaml
+          python -m pytest tests/packaging -v
+
       - name: Cache Python downloads
         uses: actions/cache@v4
         with:
@@ -259,7 +265,7 @@ jobs:
 
             - [README 与使用说明](https://github.com/jiangyuyi/wingscribe/blob/master/README.md)
             - [配置指南](https://github.com/jiangyuyi/wingscribe/blob/master/docs/user/configuration.md)
-            - [公共评测与模型边界](https://github.com/jiangyuyi/wingscribe/blob/master/docs/research/evaluation.md)
+            - [历史评测与模型边界](https://github.com/jiangyuyi/wingscribe/blob/master/docs/archive/research/results-2026-08-18.md)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

@@ -1,10 +1,20 @@
 from pathlib import Path
 
+from fastapi import HTTPException
+
+from src.core.io.path_utils import is_within_directory
+
 
 IGNORED_DIRS = {"@Recycle", "$RECYCLE.BIN", ".Trash-", "@eaDir", "System Volume Information"}
 
 
-def start_pipeline(task_manager, req):
+def _is_within_sources(path_str: str, source_dirs) -> bool:
+    return any(is_within_directory(path_str, src) for src in source_dirs if src)
+
+
+def start_pipeline(task_manager, req, culling_service=None):
+    if culling_service is not None and culling_service.current.get("running"):
+        return {"status": "error", "message": "选片任务正在运行，请等待完成后再启动流水线"}
     if task_manager.is_running:
         return {"status": "error", "message": "Pipeline already running"}
 
@@ -48,7 +58,9 @@ def get_folder_tree(config, logger, build_folder_tree):
         return {"tree": [], "error": str(exc)}
 
 
-def get_folder_children(full_path: str, logger, build_folder_tree):
+def get_folder_children(full_path: str, logger, build_folder_tree, source_dirs=None):
+    if source_dirs is not None and not _is_within_sources(full_path, source_dirs):
+        raise HTTPException(status_code=403, detail="Path outside configured sources")
     try:
         current_path = Path(full_path)
         if not current_path.exists() or not current_path.is_dir():
@@ -78,7 +90,7 @@ def build_folder_tree(root_path: Path, recursive: bool, base_rel_path: str = "",
 
             if item.name.startswith(".") or item.name.startswith("$"):
                 continue
-            if item.name in IGNORED_DIRS or any(item.name.startswith(p.replace("-", "")) for p in IGNORED_DIRS if "-"):
+            if item.name in IGNORED_DIRS or any(item.name.startswith(p.replace("-", "")) for p in IGNORED_DIRS if "-" in p):
                 continue
 
             rel_path = f"{base_rel_path}/{item.name}" if base_rel_path else item.name
@@ -99,9 +111,15 @@ def build_folder_tree(root_path: Path, recursive: bool, base_rel_path: str = "",
     return result
 
 
-def start_pipeline_by_folders(task_manager, req, logger):
+def start_pipeline_by_folders(task_manager, req, logger, source_dirs=None, culling_service=None):
+    if culling_service is not None and culling_service.current.get("running"):
+        return {"status": "error", "message": "选片任务正在运行，请等待完成后再启动流水线"}
     if task_manager.is_running:
         return {"status": "error", "message": "Pipeline already running"}
+
+    if source_dirs is not None:
+        if any(not _is_within_sources(p, source_dirs) for p in req.paths):
+            return {"status": "error", "message": "所选目录超出已配置的源目录范围"}
 
     logger.info("Starting pipeline by folders: %s, recursive=%s", req.paths, req.recursive)
     if not task_manager.start_pipeline_by_folders(req.paths, req.recursive):

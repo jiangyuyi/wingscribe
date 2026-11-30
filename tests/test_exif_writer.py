@@ -23,6 +23,14 @@ def resolved_exiftool(monkeypatch):
     monkeypatch.setattr(ExifWriter, '_resolve_exiftool', lambda self: 'exiftool')
 
 
+def _capture_argfile(captured_lines):
+    def _runner(cmd, check=True, capture_output=True, text=False):
+        argfile = Path(cmd[cmd.index("-@") + 1])
+        captured_lines.append(argfile.read_text(encoding="utf-8").splitlines())
+        return MagicMock(returncode=0)
+    return _runner
+
+
 @pytest.mark.usefixtures('resolved_exiftool')
 class TestExifWriter:
     """Test ExifWriter class."""
@@ -50,7 +58,8 @@ class TestExifWriter:
     @patch('subprocess.run')
     def test_write_metadata_success(self, mock_run, test_image):
         """Test successful metadata write."""
-        mock_run.return_value = MagicMock(returncode=0)
+        captured = []
+        mock_run.side_effect = _capture_argfile(captured)
 
         writer = ExifWriter("exiftool")
         tags = {
@@ -60,11 +69,17 @@ class TestExifWriter:
         result = writer.write_metadata(test_image, tags)
         assert result is True
         mock_run.assert_called_once()
+        lines = captured[0]
+        assert "-XPTitle=Test Title" in lines
+        assert "-XPKeywords=bird" in lines
+        assert "-XPKeywords=nature" in lines
+        assert str(test_image) == lines[-1]
 
     @patch('subprocess.run')
     def test_write_metadata_with_list_tags(self, mock_run, test_image):
         """Test writing metadata with list tags."""
-        mock_run.return_value = MagicMock(returncode=0)
+        captured = []
+        mock_run.side_effect = _capture_argfile(captured)
 
         writer = ExifWriter("exiftool")
         tags = {
@@ -72,14 +87,18 @@ class TestExifWriter:
         }
         result = writer.write_metadata(test_image, tags)
         assert result is True
-
-        # Check that subprocess was called
-        assert mock_run.called
+        lines = captured[0]
+        assert [l for l in lines if l.startswith("-XPKeywords=")] == [
+            "-XPKeywords=bird",
+            "-XPKeywords=nature",
+            "-XPKeywords=wildlife",
+        ]
 
     @patch('subprocess.run')
     def test_write_metadata_with_none_values(self, mock_run, test_image):
         """Test writing metadata ignores None values."""
-        mock_run.return_value = MagicMock(returncode=0)
+        captured = []
+        mock_run.side_effect = _capture_argfile(captured)
 
         writer = ExifWriter("exiftool")
         tags = {
@@ -88,11 +107,15 @@ class TestExifWriter:
         }
         result = writer.write_metadata(test_image, tags)
         assert result is True
+        lines = captured[0]
+        assert "-XPTitle=Test" in lines
+        assert not any(l.startswith("-XPKeywords=") for l in lines)
 
     @patch('subprocess.run')
     def test_write_metadata_with_empty_string(self, mock_run, test_image):
         """Test writing metadata handles empty strings."""
-        mock_run.return_value = MagicMock(returncode=0)
+        captured = []
+        mock_run.side_effect = _capture_argfile(captured)
 
         writer = ExifWriter("exiftool")
         tags = {
@@ -100,8 +123,10 @@ class TestExifWriter:
             "XPKeywords": "test"
         }
         result = writer.write_metadata(test_image, tags)
-        # Empty string should still be processed (not filtered out)
         assert result is True
+        lines = captured[0]
+        assert "-XPTitle=" in lines
+        assert "-XPKeywords=test" in lines
 
 
 class TestExifWriterExiftoolNotFound:
@@ -174,7 +199,8 @@ class TestExifWriterEncoding:
     @patch('subprocess.run')
     def test_write_metadata_chinese_chars(self, mock_run, test_image_encoding):
         """Test writing metadata with Chinese characters."""
-        mock_run.return_value = MagicMock(returncode=0)
+        captured = []
+        mock_run.side_effect = _capture_argfile(captured)
 
         writer = ExifWriter("exiftool")
         tags = {
@@ -183,19 +209,25 @@ class TestExifWriterEncoding:
         }
         result = writer.write_metadata(test_image_encoding, tags)
         assert result is True
+        lines = captured[0]
+        assert "-XPTitle=测试标题" in lines
+        assert "-XPKeywords=鸟类" in lines
+        assert "-XPKeywords=自然" in lines
 
     @patch('subprocess.run')
     def test_write_metadata_newlines_escaped(self, mock_run, test_image_encoding):
         """Test that newlines are properly escaped."""
-        mock_run.return_value = MagicMock(returncode=0)
+        captured = []
+        mock_run.side_effect = _capture_argfile(captured)
 
         writer = ExifWriter("exiftool")
         tags = {
             "XPTitle": "Line1\nLine2"
         }
         result = writer.write_metadata(test_image_encoding, tags)
-        # Should not raise exception
         assert result is True
+        assert "-E" in captured[0]
+        assert "-XPTitle=Line1&#xa;Line2" in captured[0]
 
 
 if __name__ == "__main__":

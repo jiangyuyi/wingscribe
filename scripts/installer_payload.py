@@ -18,7 +18,7 @@ CONFIG_FILES = (
     'dictionaries/foreign_countries.txt', 'dictionaries/china_bird_list.txt',
     'dictionaries/china_admin_divisions.example.csv',
 )
-RUNTIME_SCRIPTS = ('config_wizard.py', 'run_culling.py', 'migrate_avilist.py',
+RUNTIME_SCRIPTS = ('run_culling.py', 'migrate_avilist.py',
                    'download_model.py', 'check_gpu.py', 'backup_db.ps1')
 STARTUP_SCRIPTS = ('start_web.bat', 'start_web.ps1', 'launch_web.py')
 REFERENCE_FILES = (

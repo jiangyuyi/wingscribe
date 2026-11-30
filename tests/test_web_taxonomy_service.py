@@ -115,5 +115,4 @@ def test_get_photos_by_taxonomy_prefers_cn_filters_and_closes_resources():
     assert result["photos"][0]["web_processed_path"] == "/processed/processed.jpg"
     assert conn.cursor_obj.executed[0][1] == ["雀形目", "山雀科"]
     assert conn.cursor_obj.executed[1][1] == ["雀形目", "山雀科", 10, 5]
-    assert manager.closed is True
     assert conn.closed is True

@@ -9,7 +9,7 @@ def test_distributed_examples_merge_without_losing_local_settings():
                          str(root / 'config/secrets.example.yaml'))
     assert config['recognition']['mode'] == 'local'
     assert config['recognition']['local']['model_type'] == 'bioclip-2'
-    assert config['recognition']['api'] == {'key': '', 'url': ''}
+    assert 'api' not in config['recognition']
     assert config['recognition']['dongniao'] == {'key': '', 'url': ''}
     assert 'hf_api_key' not in config
     assert 'dongniao_api_key' not in config

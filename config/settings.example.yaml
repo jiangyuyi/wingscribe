@@ -67,7 +67,7 @@ processing:
   crop_padding: 200
 
 recognition:
-  # 识别模式: local (本地 BioCLIP), api (HuggingFace API), dongniao (懂鸟 API)
+  # 识别模式: local (本地 BioCLIP), dongniao (懂鸟 API)
   mode: "local"
 
   # 地域过滤: auto (根据文件夹名自动判断), china (仅限中国鸟种), null (全球)
@@ -95,8 +95,8 @@ recognition:
     inference_batch_size: 16   # 已读取但尚未用于切分批次，不能靠调小此值降低显存
 
 web:
-  # Web 服务器监听地址
-  host: "0.0.0.0"
+  # Web 服务器监听地址 (推荐仅监听本机 127.0.0.1)
+  host: "127.0.0.1"
 
   # Web 服务器端口
   port: 8000

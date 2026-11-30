@@ -1,0 +1,22 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main, 'codex/*']
+  pull_request:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Sync dependencies
+        run: uv sync --locked --extra cpu
+
+      - name: Run production test suite
+        run: uv run --no-sync pytest

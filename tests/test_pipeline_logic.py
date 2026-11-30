@@ -350,13 +350,8 @@ def test_init_recognizer_selects_backend(monkeypatch):
         def __init__(self, api_key, api_url):
             created["dongniao"] = (api_key, api_url)
 
-    class FakeApi:
-        def __init__(self, api_url, api_key):
-            created["api"] = (api_key, api_url)
-
     monkeypatch.setattr("src.pipeline_runner.LocalBirdRecognizer", FakeLocal)
     monkeypatch.setattr("src.pipeline_runner.DongniaoRecognizer", FakeDongniao)
-    monkeypatch.setattr("src.pipeline_runner.APIBirdRecognizer", FakeApi)
 
     pipeline._init_recognizer()
     assert created["local"] == ("bioclip-2", "auto", "https://mirror.example")
@@ -366,8 +361,8 @@ def test_init_recognizer_selects_backend(monkeypatch):
     assert created["dongniao"] == ("k1", "https://dongniao.example")
 
     pipeline.config["recognition"]["mode"] = "api"
-    pipeline._init_recognizer()
-    assert created["api"] == ("k2", "https://api.example")
+    with pytest.raises(ValueError):
+        pipeline._init_recognizer()
 
     pipeline.config["recognition"]["mode"] = "unknown"
     with pytest.raises(ValueError):

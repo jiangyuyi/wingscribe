@@ -130,9 +130,12 @@ class AssetCatalogue:
             raise ValueError('A persistent database path is required')
         self.db_path = Path(db_path).absolute()
 
-    def _connect(self) -> sqlite3.Connection:
+    def _connect(self, *, write: bool = False) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path.as_uri() + '?mode=rw', uri=True, timeout=30)
         conn.row_factory = sqlite3.Row
+        conn.execute('PRAGMA busy_timeout=30000')
+        if write:
+            conn.execute('PRAGMA journal_mode=WAL')
         conn.execute('PRAGMA foreign_keys=ON')
         return conn
 
@@ -144,7 +147,7 @@ class AssetCatalogue:
         """
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         sqlite3.connect(self.db_path).close()
-        conn = self._connect()
+        conn = self._connect(write=True)
         backup_path = None
         try:
             conn.execute('BEGIN IMMEDIATE')
@@ -172,6 +175,7 @@ class AssetCatalogue:
                 destination = sqlite3.connect(backup_path)
                 try:
                     source.backup(destination)
+                    destination.execute('PRAGMA journal_mode=DELETE')
                     if destination.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
                         raise RuntimeError('Backup integrity check failed')
                 finally:
@@ -200,7 +204,7 @@ class AssetCatalogue:
     @contextmanager
     def transaction(self):
         """Commit all related records together, or roll back on any exception."""
-        conn = self._connect()
+        conn = self._connect(write=True)
         try:
             conn.execute('BEGIN IMMEDIATE')
             yield CatalogueTransaction(conn)

@@ -44,6 +44,9 @@ class CullingStore:
     def _connection(self, *, write=False):
         conn = sqlite3.connect(self.db_path.as_uri() + '?mode=rw', uri=True, timeout=30)
         conn.row_factory = sqlite3.Row
+        conn.execute('PRAGMA busy_timeout=30000')
+        if write:
+            conn.execute('PRAGMA journal_mode=WAL')
         conn.execute('PRAGMA foreign_keys=ON')
         try:
             if write:
@@ -81,6 +84,7 @@ class CullingStore:
             destination = sqlite3.connect(backup)
             try:
                 source.backup(destination)
+                destination.execute('PRAGMA journal_mode=DELETE')
                 if destination.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
                     raise RuntimeError('Backup integrity check failed')
             finally:
@@ -280,6 +284,19 @@ class CullingStore:
             row = conn.execute('SELECT * FROM culling_decisions WHERE version_id=?', (version_id,)).fetchone()
             return dict(row) if row else None
 
+    def get_decisions(self, version_ids: list[str]) -> dict[str, dict | None]:
+        if not version_ids:
+            return {}
+        unique_ids = list(dict.fromkeys(version_ids))
+        with self._connection() as conn:
+            placeholders = ','.join('?' for _ in unique_ids)
+            rows = conn.execute(
+                f'SELECT * FROM culling_decisions WHERE version_id IN ({placeholders})',
+                unique_ids,
+            ).fetchall()
+            found = {r['version_id']: dict(r) for r in rows}
+        return {vid: found.get(vid) for vid in version_ids}
+
     def set_default_mode(self, mode: str) -> None:
         if mode not in MODES:
             raise ValueError('Unknown mode')
@@ -312,3 +329,24 @@ class CullingStore:
                                     (snapshot_id, group_id)).fetchone()
             return {'default': default, 'override': override[0] if override else None,
                     'effective': override[0] if override else default}
+
+    def get_group_modes(self, snapshot_id: str, group_ids: list[str]) -> dict[str, dict]:
+        if not group_ids:
+            return {}
+        with self._connection() as conn:
+            conn.execute('BEGIN')
+            default = conn.execute('SELECT mode FROM culling_preferences WHERE id=1').fetchone()[0]
+            overrides = dict(
+                conn.execute(
+                    'SELECT group_id, mode FROM culling_group_modes WHERE snapshot_id=?',
+                    (snapshot_id,),
+                ).fetchall()
+            )
+            return {
+                gid: {
+                    'default': default,
+                    'override': overrides.get(gid),
+                    'effective': overrides.get(gid) or default,
+                }
+                for gid in group_ids
+            }

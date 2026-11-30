@@ -44,7 +44,6 @@ def get_photos_by_taxonomy(
     limit: int = 50,
     offset: int = 0,
 ):
-    manager = create_db_manager()
     conn = get_db_conn()
     cursor = conn.cursor()
 
@@ -116,7 +115,6 @@ def get_photos_by_taxonomy(
             "offset": offset,
         }
     finally:
-        manager.close()
         conn.close()
 
 

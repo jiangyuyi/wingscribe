@@ -21,7 +21,9 @@ uv sync --locked --extra cpu
 
 先安装 uv。NVIDIA GPU 可选择 `uv sync --locked --extra cu128`；本机已准备的 CPU/GPU 环境及启动方式见 [环境说明](../development/environment.md)。Linux 激活环境使用 `source .venv/bin/activate`。当前锁文件只覆盖 Windows/Linux，macOS 尚未验证。
 
-当前源码在启动时就校验配置：没有 `config/settings.yaml` 时，先从 `config/settings.example.yaml` 复制，按 [配置指南](configuration.md) 填入照片源和独立输出目录的合法绝对路径。不要覆盖已有配置。然后执行 `python src/web/app.py --host 127.0.0.1 --port 8000`，打开 `http://127.0.0.1:8000/settings` 继续调整。未配置直接进入设置页的启动流程仍需修正。
+首次启动时无需预先准备 `config/settings.yaml`：直接执行 `python src/web/app.py --host 127.0.0.1 --port 8000` 并访问 `http://127.0.0.1:8000`，程序会自动展示设置页（默认只监听 `127.0.0.1`），填好源目录与输出目录保存后重启即可。若提前从 `config/settings.example.yaml` 复制配置，请按 [配置指南](configuration.md) 填入合法绝对路径，切勿覆盖已有配置。
+
+> **跨平台提示**：当前安装包与锁定环境覆盖 Windows / Linux；**macOS 部署支持已列入后续路线**（见 [项目状态](../development/status.md)），目前可在 macOS 上参照 Python 3.11/3.12 + `uv` + Homebrew `exiftool` 自行源码试运行。
 
 新空库使用随项目附带的 AviList v2025b 名录；已有 IOC 库按 [分类数据指南](taxonomy.md) 先预览、备份，再显式迁移。模型预下载入口为 `python scripts/download_model.py`；所下载模型与生产选择应分别核对。
 
@@ -40,28 +42,17 @@ CPU/GPU 安装器均需要 Microsoft Visual C++ x64 v14 运行库。本次干净
 3. 进入 `/admin`，按日期或文件夹启动处理，检查日志和输出结果。
 4. 回到图库检查裁切图、原图和 AI 候选，再进行人工校对。
 
-自动流水线可通过 `paths.output.write_back_to_source` 控制原图元数据写回；人工校对当前另有写回逻辑，会尝试修改存在的原图。该差异记录在 [已知问题](../development/status.md)。
+`paths.output.write_back_to_source`（默认 `false`）统一控制自动流水线与人工校对是否将元数据写回原始照片。
 
-命令行批处理：
-
-```powershell
-python src/pipeline_runner.py --start 20240101 --end 20240131
-```
-
-## 部署脚本
-
-仓库根目录的 `deploy.ps1` / `deploy.sh` 提供安装、配置、更新、启动和后台管理入口。先查看本地脚本帮助，再按需执行：
+命令行批处理（按当前 `config/settings.yaml` 全量/增量扫描）：
 
 ```powershell
-.\deploy.ps1 help
-.\deploy.ps1 config
-.\deploy.ps1 web
-.\deploy.ps1 -d
-.\deploy.ps1 -t
-.\deploy.ps1 -s
+python src/pipeline_runner.py
 ```
 
-Linux/macOS 对应 `bash deploy.sh help`、`bash deploy.sh config`、`bash deploy.sh web` 和 `bash deploy.sh -d/-t/-s`（分别执行）。旧说明中的 `scripts/deploy.sh cloud:config` 并不存在。
+## 一键脚本说明
+
+旧版终端一键部署/向导脚本（`deploy.ps1`、`deploy.sh`、`scripts/lib/*` 与 TUI 向导）已淘汰，推荐直接使用 `uv` 源码环境或 Windows 安装包。
 
 ## 常见问题
 
@@ -81,4 +72,4 @@ Linux/macOS 对应 `bash deploy.sh help`、`bash deploy.sh config`、`bash deplo
 
 管理页显示初始化、处理、停止中、已停止、已完成或失败。停止后会等待已开始的照片处理结束，期间不能启动第二个任务。失败时保留首个错误；下一次启动会建立新任务并清除上一轮状态。
 
-照片工作线程抛出异常时，扫描历史记录为 `Failed`。任务状态目前只在服务进程内保留，重启不会恢复运行中的任务；原片的完整逐项登记和中断恢复将在持久任务阶段加入。
+照片工作线程抛出异常时，扫描历史记录为 `Failed`。扫描任务状态、原片版本与归档发布日志均已持久化至本地 SQLite，异常中断后重新发起扫描即可恢复归档并继续处理未完成项。

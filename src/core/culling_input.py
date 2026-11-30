@@ -123,7 +123,8 @@ class JpegInput:
 
 
 def _signature(stat) -> tuple:
-    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+    # Omit st_ctime_ns: on Windows Python 3.12, os.fstat reports ChangeTime while Path.stat reports CreationTime.
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
 
 
 def read_jpeg(path: str | Path) -> JpegInput:

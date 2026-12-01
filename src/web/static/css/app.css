@@ -371,3 +371,236 @@ body {
     height: 45vh;
   }
 }
+
+/* --- Gallery & Species Life-List --- */
+.ws-gallery-sidebar {
+  position: sticky;
+  top: 70px;
+  max-height: calc(100vh - 90px);
+  display: flex;
+  flex-direction: column;
+}
+
+.ws-gallery-sidebar-body {
+  overflow-y: auto;
+  padding: 0.5rem 0.4rem;
+  flex: 1;
+}
+
+.ws-tree-node {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.4rem;
+  font-size: 0.86rem;
+  cursor: pointer;
+  user-select: none;
+  color: var(--ws-text);
+}
+
+.ws-tree-node:hover {
+  background-color: var(--ws-tree-hover);
+}
+
+.ws-tree-node.active {
+  background-color: var(--ws-accent-hover);
+  color: #fff;
+  font-weight: 600;
+}
+
+.ws-tree-toggle {
+  width: 1rem;
+  text-align: center;
+  font-size: 0.72rem;
+  opacity: 0.8;
+  flex-shrink: 0;
+}
+
+.ws-tree-children {
+  margin-left: 0.9rem;
+  display: none;
+}
+
+.ws-tree-children.expanded {
+  display: block;
+}
+
+.ws-photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(255px, 1fr));
+  gap: 1rem;
+}
+
+.ws-species-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 1rem;
+}
+
+.ws-photo-card {
+  background-color: var(--ws-surface);
+  border: 2px solid var(--ws-border);
+  border-radius: 0.75rem;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ws-photo-card:hover {
+  border-color: var(--ws-accent);
+}
+
+.ws-photo-card.is-uncertain {
+  border-color: #f59e0b;
+}
+
+.ws-photo-card.is-selected {
+  border-color: var(--ws-accent);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.35);
+}
+
+.ws-photo-thumb-wrap {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  background-color: var(--ws-console-bg);
+  overflow: hidden;
+  cursor: zoom-in;
+}
+
+.ws-photo-thumb-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.25s ease;
+}
+
+.ws-photo-thumb-wrap:hover img {
+  transform: scale(1.03);
+}
+
+.ws-photo-overlay-top {
+  position: absolute;
+  top: 0.45rem;
+  left: 0.45rem;
+  right: 0.45rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.35rem;
+  z-index: 3;
+}
+
+.ws-photo-overlay-bottom {
+  position: absolute;
+  bottom: 0.45rem;
+  left: 0.45rem;
+  right: 0.45rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.ws-photo-card-body {
+  padding: 0.75rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  flex: 1;
+}
+
+.ws-batch-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 1rem;
+  transform: translateX(-50%);
+  z-index: 1040;
+  width: min(760px, calc(100vw - 2rem));
+  background-color: var(--ws-surface);
+  border: 1px solid var(--ws-accent);
+  border-radius: 0.85rem;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  padding: 0.7rem 1rem;
+}
+
+.ws-lightbox-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 0.9rem;
+  height: calc(100vh - 96px);
+  min-height: 420px;
+}
+
+.ws-lightbox-stage {
+  position: relative;
+  background-color: #06080b;
+  border: 1px solid var(--ws-border);
+  border-radius: 0.7rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.ws-lightbox-stage img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  user-select: none;
+}
+
+.ws-lightbox-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 2.5rem;
+  height: 3.5rem;
+  border-radius: 0.5rem;
+  background: rgba(15, 19, 24, 0.72);
+  border: 1px solid var(--ws-border);
+  color: #fff;
+  font-size: 1.25rem;
+  display: grid;
+  place-items: center;
+  z-index: 4;
+}
+
+.ws-lightbox-nav:hover {
+  background: rgba(56, 189, 248, 0.35);
+}
+
+.ws-lightbox-nav.prev { left: 0.75rem; }
+.ws-lightbox-nav.next { right: 0.75rem; }
+
+.ws-lightbox-panel {
+  background-color: var(--ws-surface);
+  border: 1px solid var(--ws-border);
+  border-radius: 0.7rem;
+  padding: 1rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.ws-exif-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.35rem 0.75rem;
+  font-size: 0.84rem;
+}
+
+@media (max-width: 991.98px) {
+  .ws-lightbox-layout {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+  .ws-lightbox-stage {
+    height: 55vh;
+  }
+}

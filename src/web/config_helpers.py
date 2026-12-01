@@ -65,6 +65,13 @@ def get_config_definition():
                     "type": "directory",
                 },
                 {
+                    "key": "china_list_taxonomy_version",
+                    "label": "中国鸟种名录版本",
+                    "description": "启用地域过滤时填 AviList-v2025b；留空回退全球候选",
+                    "type": "string",
+                    "default": "",
+                },
+                {
                     "key": "output.structure_template",
                     "label": "输出路径模板",
                     "description": "处理后的文件命名模板",
@@ -142,6 +149,21 @@ def get_config_definition():
                     "type": "select",
                     "options": ["local", "dongniao"],
                     "default": "local",
+                },
+                {
+                    "key": "local.model_type",
+                    "label": "本地识别模型",
+                    "description": "bioclip-2 推荐；2.5 为高精度实验模型（约 4GB）",
+                    "type": "select",
+                    "options": ["bioclip-2", "bioclip-2.5-vith14", "bioclip"],
+                    "default": "bioclip-2",
+                },
+                {
+                    "key": "hf_mirror",
+                    "label": "HuggingFace 镜像地址",
+                    "description": "国内常用 https://hf-mirror.com，留空直连官网",
+                    "type": "string",
+                    "default": "https://hf-mirror.com",
                 },
                 {
                     "key": "region_filter",

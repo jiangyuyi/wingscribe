@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}飞羽志 WingScribe{% endblock %}</title>
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem('ws-theme') || 'dark';
+                document.documentElement.setAttribute('data-bs-theme', t === 'light' ? 'light' : 'dark');
+            } catch (_) {
+                document.documentElement.setAttribute('data-bs-theme', 'dark');
+            }
+        })();
+    </script>
+    <link rel="icon" type="image/x-icon" href="/lib/favicon.ico">
+    <link href="/lib/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/lib/css/app.css" rel="stylesheet">
+    {% block extra_head %}{% endblock %}
+</head>
+<body>
+    <nav class="navbar navbar-expand-md ws-navbar sticky-top">
+        <div class="container">
+            <a class="ws-brand" href="/">
+                <span>🕊️</span>
+                <span>飞羽志</span>
+                <span class="ws-muted fw-normal small d-none d-sm-inline">WingScribe</span>
+            </a>
+            <div class="d-flex align-items-center gap-2 ms-auto">
+                {% if not hide_nav %}
+                <div class="d-flex align-items-center gap-1 flex-wrap" id="ws-nav-links">
+                    <a class="ws-nav-link {% if active_page == 'gallery' %}active{% endif %}" href="/">图库</a>
+                    <a class="ws-nav-link {% if active_page == 'culling' %}active{% endif %}" href="/culling">选片</a>
+                    <a class="ws-nav-link {% if active_page == 'admin' %}active{% endif %}" href="/admin">任务管理</a>
+                    <a class="ws-nav-link {% if active_page == 'settings' %}active{% endif %}" href="/settings">设置</a>
+                </div>
+                {% endif %}
+                <button id="ws-theme-toggle" type="button" class="btn btn-sm btn-outline-secondary" aria-label="切换主题">
+                    浅色
+                </button>
+            </div>
+        </div>
+    </nav>
+
+    <main class="container py-4">
+        {% block content %}{% endblock %}
+    </main>
+
+    <div id="ws-toast-container" class="toast-container position-fixed bottom-0 end-0 p-3" style="z-index: 1090;"></div>
+
+    <script src="/lib/js/bootstrap.bundle.min.js"></script>
+    <script src="/lib/js/app.js"></script>
+    {% block extra_scripts %}{% endblock %}
+</body>
+</html>

@@ -13,10 +13,83 @@ from src.utils.settings import first_run_defaults, shape_errors, with_defaults
 from src.utils.config_loader import load_config, validate_paths_config
 
 
+def _read_secrets_meta(base_dir: Path) -> dict:
+    secrets_path = base_dir / "config" / "secrets.yaml"
+    meta = {"dongniao": {"url": "", "has_key": False, "key_masked": ""}}
+    if not secrets_path.exists():
+        return meta
+    try:
+        data = yaml.safe_load(secrets_path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return meta
+        dongniao = data.get("recognition", {}).get("dongniao", {})
+        if isinstance(dongniao, dict):
+            url = str(dongniao.get("url") or "")
+            key = str(dongniao.get("key") or "")
+            masked = ("****" + key[-4:]) if len(key) >= 4 else ("****" if key else "")
+            meta["dongniao"] = {"url": url, "has_key": bool(key), "key_masked": masked}
+    except (OSError, yaml.YAMLError, AttributeError):
+        pass
+    return meta
+
+
+def _save_secrets(base_dir: Path, secrets_payload: dict) -> None:
+    secrets_path = base_dir / "config" / "secrets.yaml"
+    current = {}
+    if secrets_path.exists():
+        try:
+            loaded = yaml.safe_load(secrets_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                current = loaded
+        except (OSError, yaml.YAMLError):
+            current = {}
+
+    dongniao_in = secrets_payload.get("dongniao")
+    if isinstance(dongniao_in, dict):
+        rec = current.setdefault("recognition", {})
+        if not isinstance(rec, dict):
+            rec = {}
+            current["recognition"] = rec
+        dn = rec.setdefault("dongniao", {})
+        if not isinstance(dn, dict):
+            dn = {}
+            rec["dongniao"] = dn
+        if "url" in dongniao_in and dongniao_in["url"] is not None:
+            dn["url"] = str(dongniao_in["url"]).strip()
+        if dongniao_in.get("clear_key"):
+            dn["key"] = ""
+        elif isinstance(dongniao_in.get("key"), str) and dongniao_in["key"].strip():
+            dn["key"] = dongniao_in["key"].strip()
+
+    secrets_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=secrets_path.parent,
+            prefix=".secrets-",
+            suffix=".tmp",
+            delete=False,
+        ) as stream:
+            temporary_path = Path(stream.name)
+            yaml.safe_dump(current, stream, allow_unicode=True, sort_keys=False)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary_path, secrets_path)
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+
+
 def get_config(base_dir: Path, definition_provider):
     config_path = base_dir / "config" / "settings.yaml"
-    result = {"config": first_run_defaults(), "definition": definition_provider(),
-              "is_first_run": not config_path.exists()}
+    result = {
+        "config": first_run_defaults(),
+        "definition": definition_provider(),
+        "is_first_run": not config_path.exists(),
+        "secrets_meta": _read_secrets_meta(base_dir),
+    }
     if not config_path.exists():
         return result
     try:
@@ -32,9 +105,10 @@ def get_config(base_dir: Path, definition_provider):
 
 def save_config(req, base_dir: Path, set_nested_value):
     config_path = base_dir / "config" / "settings.yaml"
+    existed = config_path.exists()
     try:
         current = (yaml.safe_load(config_path.read_text(encoding="utf-8"))
-                   if config_path.exists() else first_run_defaults())
+                   if existed else first_run_defaults())
         current = {} if current is None else current
         if shape_errors(current):
             raise ValueError("Invalid configuration shape")
@@ -42,6 +116,8 @@ def save_config(req, base_dir: Path, set_nested_value):
         return {"status": "error", "error": "原配置无法读取或格式错误，请先修复 settings.yaml；原文件未修改。"}
 
     old_db_path = current.get("paths", {}).get("db_path", "")
+    old_host = current.get("web", {}).get("host", "127.0.0.1")
+    old_port = current.get("web", {}).get("port", 8000)
     try:
         for item in req.configs:
             value = item.value
@@ -54,6 +130,24 @@ def save_config(req, base_dir: Path, set_nested_value):
                     raise ValueError("Invalid boolean")
                 value = value.lower() in ("true", "yes", "1", "on")
             set_nested_value(current, f"{item.section}.{item.key}", value)
+
+        sources_payload = getattr(req, "sources", None)
+        if sources_payload is not None:
+            normalized_sources = []
+            for src in sources_payload:
+                if not isinstance(src, dict):
+                    raise ValueError("Invalid source item")
+                entry = {
+                    "path": str(src.get("path") or "").strip(),
+                    "recursive": bool(src.get("recursive", True)),
+                    "enabled": bool(src.get("enabled", True)),
+                }
+                pattern = str(src.get("structure_pattern") or "").strip()
+                if pattern:
+                    entry["structure_pattern"] = pattern
+                normalized_sources.append(entry)
+            current.setdefault("paths", {})["sources"] = normalized_sources
+
         current = with_defaults(current)
         valid, errors = validate_paths_config(current)
         if not valid:
@@ -71,6 +165,9 @@ def save_config(req, base_dir: Path, set_nested_value):
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary_path, config_path)
+        secrets_payload = getattr(req, "secrets", None)
+        if isinstance(secrets_payload, dict) and secrets_payload:
+            _save_secrets(base_dir, secrets_payload)
     except OSError:
         return {"status": "error", "error": "无法保存配置，请检查目录权限；原文件未修改。"}
     finally:
@@ -79,6 +176,8 @@ def save_config(req, base_dir: Path, set_nested_value):
 
     if (current["paths"].get("db_path") or "") != (old_db_path or ""):
         return {"status": "saved", "restart_required": True, "db_path_changed": True}
+    if existed and (current["web"].get("host") != old_host or current["web"].get("port") != old_port):
+        return {"status": "saved", "restart_required": True, "web_bind_changed": True}
     if req.restart:
         return {"status": "saved", "restart_required": True}
     return {"status": "saved"}
@@ -145,7 +244,7 @@ def validate_config_path(path: str, path_type: str = "directory"):
                         f.read(1)
                     can_read = True
                 elif is_dir:
-                    list(p.iterdir())
+                    next(p.iterdir(), None)
                     can_read = True
             except Exception:
                 pass

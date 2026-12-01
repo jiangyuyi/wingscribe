@@ -256,7 +256,7 @@ def test_settings_page_renders_template(web_app, monkeypatch):
 
     result = asyncio.run(web_app.settings_page(request=object()))
 
-    assert result == {"template": "settings.html", "context": {"request": ANY}}
+    assert result == {"template": "settings.html", "context": {"request": ANY, "is_first_run": ANY}}
 
 
 def test_update_label_updates_db_after_file_and_metadata_success(web_app, tmp_path, monkeypatch):
@@ -857,6 +857,7 @@ def test_get_config_reads_yaml_when_settings_exists(web_app, tmp_path, monkeypat
         "config": {"paths": {"sources": [{"path": "D:/birds"}]}, "web": {"port": 8000}},
         "definition": {"basic": {"web": []}},
         "is_first_run": False,
+        "secrets_meta": {"dongniao": {"url": "", "has_key": False, "key_masked": ""}},
     }
 
 

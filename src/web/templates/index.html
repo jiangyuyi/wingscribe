@@ -1,1108 +1,233 @@
-<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>飞羽志 WingScribe - Bird Photography Gallery</title>
-    <link rel="icon" type="image/x-icon" href="/lib/favicon.ico">
-    <link href="/lib/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/bootstrap-icons/1.11.3/font/bootstrap-icons.min.css">
-    <style>
-        /* 全局样式 */
-        body {
-            font-size: 14px;
-        }
+{% extends "base.html" %}
+{% set active_page = 'gallery' %}
 
-        .card-img-top {
-            height: 250px;
-            object-fit: cover;
-            cursor: pointer;
-        }
-        .confidence-high { color: green; }
-        .confidence-med { color: orange; }
-        .confidence-low { color: red; }
-        .card.status-uncertain { border: 2px solid #ffc107; }
-        .badge-uncertain { background-color: #ffc107 !important; color: #000; }
-        .location-tag {
-            font-size: 0.8rem;
-            color: #666;
-        }
-        .path-info {
-            font-size: 0.75rem;
-            color: #999;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
+{% block title %}图库与鸟种图鉴 - 飞羽志 WingScribe{% endblock %}
 
-        /* 照片网格布局 - 使用CSS Grid确保每张图片等宽 */
-        .photo-grid {
-            display: grid;
-            grid-template-columns: repeat(4, 1fr);
-            gap: 16px;
-            width: 100%;
-        }
+{% block main_class %}container-fluid px-3 px-lg-4 py-3{% endblock %}
 
-        .photo-grid .photo-card {
-            min-width: 0; /* 防止内容溢出 */
-        }
+{% block content %}
+<div id="gallery-root"
+     class="d-flex flex-column gap-3"
+     data-initial-q="{{ query | default('') }}"
+     data-initial-filter="{{ current_filter | default('') }}"
+     data-initial-date="{{ current_date | default('') }}"
+     data-initial-limit="{{ limit | default(50) }}"
+     data-initial-offset="{{ offset | default(0) }}">
 
-        /* 响应式调整：平板3列，手机2列 */
-        @media (max-width: 991.98px) {
-            .photo-grid {
-                grid-template-columns: repeat(3, 1fr);
-            }
-        }
-        @media (max-width: 767.98px) {
-            .photo-grid {
-                grid-template-columns: repeat(2, 1fr);
-            }
-        }
-        .sidebar {
-            position: sticky;
-            top: 70px;
-            height: calc(100vh - 80px);
-            overflow: hidden;
-            display: flex;
-            flex-direction: column;
-        }
+    <!-- 顶部视图切换与组合筛选栏 -->
+    <div class="ws-card p-3">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <div class="btn-group btn-group-sm" role="group" aria-label="图库视图">
+                    <button id="view-mode-grid" type="button" class="btn btn-primary active">🖼️ 照片墙</button>
+                    <button id="view-mode-species" type="button" class="btn btn-outline-primary">📖 鸟种图鉴</button>
+                </div>
 
-        .sidebar-header {
-            padding: 12px;
-            border-bottom: 1px solid #dee2e6;
-            flex-shrink: 0;
-        }
+                <div id="status-pills" class="btn-group btn-group-sm" role="group" aria-label="识别状态筛选">
+                    <button type="button" class="btn btn-outline-secondary active" data-status="">全部</button>
+                    <button type="button" class="btn btn-outline-warning" data-status="uncertain">待确认</button>
+                    <button type="button" class="btn btn-outline-info" data-status="unverified">未人工核验</button>
+                    <button type="button" class="btn btn-outline-success" data-status="verified">已确认</button>
+                </div>
+            </div>
 
-        .sidebar-body {
-            padding: 0;
-            overflow-y: auto;
-            overflow-x: hidden;
-            flex: 1;
-        }
-
-        .taxonomy-tree {
-            /* 移除max-height，让内容自然滚动 */
-            padding: 8px 0;
-        }
-
-        /* 树形节点样式 */
-        .tree-node {
-            cursor: pointer;
-            padding: 4px 8px;
-            border-radius: 4px;
-            transition: background-color 0.2s;
-            font-size: 0.875rem;
-            white-space: nowrap;
-        }
-        .tree-node:hover {
-            background-color: #f8f9fa;
-        }
-        .tree-node.active {
-            background-color: #0d6efd;
-            color: white;
-            font-weight: 500;
-        }
-        .tree-children {
-            margin-left: 16px;
-            display: none;
-        }
-        .tree-children.expanded {
-            display: block;
-        }
-        .tree-toggle {
-            display: inline-block;
-            width: 16px;
-            text-align: center;
-            margin-right: 6px;
-            cursor: pointer;
-            transition: transform 0.2s;
-        }
-        .tree-toggle:hover {
-            transform: scale(1.1);
-        }
-        .node-count {
-            font-size: 0.75rem;
-            color: #666;
-            margin-left: 6px;
-            opacity: 0.8;
-        }
-        .tree-node.active .node-count {
-            color: rgba(255,255,255,0.9);
-        }
-
-        /* 分类信息面板 */
-        .taxonomy-info {
-            font-size: 0.8rem;
-            color: #666;
-            padding: 8px 12px;
-            background: #f8f9fa;
-            border-top: 1px solid #dee2e6;
-            border-bottom: 1px solid #dee2e6;
-            display: none;
-            flex-shrink: 0;
-        }
-        .taxonomy-info.expanded {
-            display: block;
-        }
-
-        /* 优化按钮样式 */
-        .btn-sm {
-            padding: 0.25rem 0.5rem;
-            font-size: 0.875rem;
-        }
-
-        /* 状态栏 */
-        .status-bar {
-            padding: 8px 12px;
-            background: #f8f9fa;
-            border-radius: 6px;
-            margin-bottom: 16px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-
-        /* 隐藏滚动条但保留滚动功能 */
-        .taxonomy-tree::-webkit-scrollbar {
-            width: 6px;
-        }
-        .taxonomy-tree::-webkit-scrollbar-thumb {
-            background: #dee2e6;
-            border-radius: 3px;
-        }
-        .taxonomy-tree::-webkit-scrollbar-thumb:hover {
-            background: #adb5bd;
-        }
-
-    </style>
-</head>
-<body>
-    <nav class="navbar navbar-expand-lg shadow-sm" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);">
-        <div class="container">
-            <a class="navbar-brand fw-bold text-white" href="/">
-                <span style="font-size: 1.3em;">🕊️</span> 飞羽志 <span class="opacity-75">| WingScribe</span>
-            </a>
-            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
-                <span class="navbar-toggler-icon"></span>
-            </button>
-            <div class="collapse navbar-collapse" id="navbarNav">
-                <ul class="navbar-nav me-auto">
-                    <li class="nav-item"><a class="nav-link text-white {{ 'active bg-white bg-opacity-25 rounded' if not current_filter }}" href="/">相册</a></li>
-                    <li class="nav-item"><a class="nav-link text-white {{ 'active bg-white bg-opacity-25 rounded' if current_filter == 'uncertain' }}" href="/?filter=uncertain">⚠️ 待确认</a></li>
-                    <li class="nav-item"><a class="nav-link text-white" href="/admin">管理与任务</a></li>
-                    <li class="nav-item"><a class="nav-link text-white" href="/culling">选片</a></li>
-                    <li class="nav-item"><a class="nav-link text-white" href="/settings"><i class="bi bi-gear-fill"></i> 设置</a></li>
-                </ul>
-
-                <!-- Filters Form -->
-                <form class="d-flex me-2" action="/" method="get">
-                    <input type="hidden" name="filter" value="{{ current_filter }}">
-                    <input type="hidden" name="q" value="{{ query }}">
-
-                    <select class="form-select me-2 bg-white" name="date" onchange="this.form.submit()" style="width: auto;">
-                        <option value="">All Dates</option>
-                        {% for d in available_dates %}
-                        <option value="{{ d }}" {{ 'selected' if current_date == d }}>{{ d }}</option>
-                        {% endfor %}
-                    </select>
-
-                    <select class="form-select me-2 bg-white" name="limit" onchange="this.form.submit()" style="width: auto;">
-                        <option value="20" {{ 'selected' if limit == 20 }}>20</option>
-                        <option value="50" {{ 'selected' if limit == 50 }}>50</option>
-                        <option value="100" {{ 'selected' if limit == 100 }}">100</option>
-                    </select>
-                </form>
-
-                <form class="d-flex" action="/" method="get">
-                    <input class="form-control me-2 bg-white border-0" type="search" name="q" placeholder="Search..." value="{{ query }}">
-                    <button class="btn btn-light" type="submit">Search</button>
-                </form>
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <button id="toggle-sidebar-btn" type="button" class="btn btn-outline-secondary btn-sm">
+                    分类树开关
+                </button>
+                <button id="clear-filters-btn" type="button" class="btn btn-outline-secondary btn-sm d-none">
+                    清除全部筛选
+                </button>
             </div>
         </div>
-    </nav>
 
-    <div class="container-fluid mt-4 px-4">
-        <div class="row">
-            <!-- 左侧侧边栏：分类树 -->
-            <div class="col-md-3">
-                <div class="card sidebar h-100">
-                    <div class="sidebar-header d-flex justify-content-between align-items-center">
-                        <h6 class="mb-0">物种分类</h6>
-                        <div class="btn-group btn-group-sm">
-                            <button class="btn btn-outline-secondary btn-sm" id="expand-all-btn" title="展开所有">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" viewBox="0 0 16 16">
-                                    <path d="M3 10a2 2 0 0 1 0-4v2a2 2 0 0 1 0 4h10a2 2 0 0 1 0-4v-2a2 2 0 0 1 0-4H3z"/>
-                                    <path d="M3 14a2 2 0 0 1 0 4v2a2 2 0 0 1 0 4h10a2 2 0 0 1 0-4v-2a2 2 0 0 1 0-4H3z"/>
-                                    <path d="M3 6a2 2 0 0 1 0 4v2a2 2 0 0 1 0 4h10a2 2 0 0 1 0-4V6a2 2 0 0 1 0-4H3z"/>
-                                </svg>
-                            </button>
-                            <button class="btn btn-outline-secondary btn-sm" id="collapse-all-btn" title="折叠所有">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" viewBox="0 0 16 16">
-                                    <path d="M6 10a2 2 0 0 1 0-4v2a2 2 0 0 1 0 4h4a2 2 0 0 1 0-4v-2a2 2 0 0 1 0-4H6z"/>
-                                    <path d="M6 14a2 2 0 0 1 0 4v2a2 2 0 0 1 0 4h4a2 2 0 0 1 0-4v-2a2 2 0 0 1 0-4H6z"/>
-                                    <path d="M6 6a2 2 0 0 1 0 4v2a2 2 0 0 1 0 4h4a2 2 0 0 1 0-4V6a2 2 0 0 1 0-4H6z"/>
-                                </svg>
-                            </button>
-                            <button class="btn btn-outline-secondary btn-sm" id="reset-tree-btn" title="复位">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" viewBox="0 0 16 16">
-                                    <path d="M8 3a5 5 0 1 0 0 10 5 5 0 0 0 0-10 0 5 0 0 0 0 10zm0 2.5a2.5 2.5 0 1 1 2.5 2.5 0 0 1 1-2.5 2.5 0 0 1 1 2.5 0 0 1 1-2.5zm0 5a2.5 2.5 0 1 1 2.5 2.5 0 0 1 1 2.5 2.5 0 0 1 1 2.5 0 0 1 1-2.5z"/>
-                                </svg>
-                            </button>
-                        </div>
-                    </div>
-                    <div class="sidebar-body">
-                        <div class="taxonomy-tree" id="taxonomy-tree">
-                            <div class="text-center text-muted py-3">加载中...</div>
-                        </div>
-                    </div>
-                    <div class="taxonomy-info" id="taxonomy-info"></div>
+        <form id="filter-form" class="row g-2 align-items-center">
+            <div class="col-md-4 col-lg-3">
+                <div class="input-group input-group-sm">
+                    <input id="filter-search" type="search" class="form-control" placeholder="搜索鸟名 / 学名 / 地点 / 日期（支持单字如 鸥）">
+                    <button type="submit" class="btn btn-primary">搜索</button>
                 </div>
             </div>
-
-            <!-- 右侧主内容：照片网格 -->
-            <div class="col-md-9">
-                <!-- Status Bar -->
-                <div class="status-bar">
-                    <span class="text-muted small">
-                        Showing {{ offset + 1 }}-{{ offset + photos|length }} of {{ total_count }} photos
-                        {% if current_date %} | Date: {{ current_date }} {% endif %}
-                        {% if query %} | Query: "{{ query }}" {% endif %}
-                    </span>
-                    <!-- 静态分页按钮 -->
-                    <div class="btn-group btn-group-sm">
-                        <a href="/?limit={{ limit }}&offset={{ prev_offset }}" class="btn btn-outline-secondary {% if not has_prev %}disabled{% endif %}">Previous</a>
-                        <a href="/?limit={{ limit }}&offset={{ next_offset }}" class="btn btn-outline-secondary {% if not has_next %}disabled{% endif %}">Next</a>
-                        {% if current_filter or query or current_date %}
-                        <a href="/" class="btn btn-outline-secondary">清除筛选</a>
-                        {% endif %}
-                    </div>
-                </div>
-
-                {% if not photos %}
-                    <div class="alert alert-info">No photos found. Try changing filters.</div>
-                {% endif %}
-
-                <div id="photo-gallery-container" class="photo-grid">
-                    {% for photo in photos %}
-                    {% set is_uncertain = (photo.primary_bird_cn == '待确认鸟种' or photo.scientific_name == 'Uncertain') %}
-                    {% set processed_path = photo.web_processed_path if photo.web_processed_path else '' %}
-                    {% set raw_path = photo.web_raw_path if photo.web_raw_path else '' %}
-                    <div class="photo-card">
-                        <div class="card h-100 shadow-sm {{ 'status-uncertain' if is_uncertain else '' }}">
-                            <div class="position-relative">
-                                <!-- Image Toggle Buttons -->
-                                <div class="btn-group btn-group-sm position-absolute top-0 start-0 m-1 view-toggle" style="z-index: 10;">
-                                    <button class="btn btn-dark {{ 'active' if processed_path else '' }}"
-                                            data-view="processed"
-                                            {{ 'disabled' if not processed_path }}>
-                                        裁切
-                                    </button>
-                                    <button class="btn btn-dark {{ 'active' if not processed_path and raw_path else '' }}"
-                                            data-view="raw"
-                                            {{ 'disabled' if not raw_path }}>
-                                        原图
-                                    </button>
-                                </div>
-                                <!-- Image -->
-                                <img src="{{ processed_path if processed_path else raw_path }}"
-                                     class="card-img-top main-img"
-                                     data-processed="{{ processed_path }}"
-                                     data-raw="{{ raw_path }}"
-                                     alt="{{ photo.primary_bird_cn }}"
-                                     loading="lazy">
-                            </div>
-
-                            <div class="card-body">
-                                <h5 class="card-title">
-                                    {{ photo.primary_bird_cn }}
-                                    {% if is_uncertain %}
-                                    <span class="badge badge-uncertain small align-top">?</span>
-                                    {% endif %}
-                                </h5>
-                                <h6 class="card-subtitle mb-2 text-muted fst-italic">{{ photo.scientific_name }}</h6>
-
-                                <div class="d-flex justify-content-between align-items-center mb-2">
-                                    <span class="location-tag">📍 {{ photo.location_tag }}</span>
-                                    <span class="badge bg-light text-dark border">
-                                        {{ (photo.confidence_score * 100)|int }}%
-                                    </span>
-                                </div>
-
-                                <div class="path-info" title="{{ photo.filename }}">
-                                    📁 {{ photo.filename }}
-                                </div>
-
-                                <div class="d-grid gap-2 mt-3">
-                                    <button class="btn btn-sm btn-outline-primary edit-btn"
-                                            data-id="{{ photo.id }}"
-                                            data-sci="{{ photo.scientific_name }}"
-                                            data-cn="{{ photo.primary_bird_cn }}"
-                                            data-candidates='{{ photo.candidates_json | default("[]") }}'>
-                                        ✏️ Correct ID
-                                    </button>
-                                    <div class="btn-group btn-group-sm">
-                                        {% if processed_path %}
-                                        <a href="{{ processed_path }}" download class="btn btn-outline-secondary">Download Crop</a>
-                                        {% endif %}
-                                        {% if raw_path %}
-                                        <a href="{{ raw_path }}" download class="btn btn-outline-secondary">Original</a>
-                                        {% endif %}
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="card-footer text-muted small">
-                                {{ photo.captured_date }}
-                            </div>
-                        </div>
-                    </div>
+            <div class="col-6 col-md-2">
+                <select id="filter-date" class="form-select form-select-sm" aria-label="日期筛选">
+                    <option value="">全部日期</option>
+                    {% for d in available_dates %}
+                    <option value="{{ d }}">{{ d }}</option>
                     {% endfor %}
-                </div>
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <select id="filter-location" class="form-select form-select-sm" aria-label="地点筛选">
+                    <option value="">全部地点</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-3 col-lg-2">
+                <select id="filter-sort" class="form-select form-select-sm" aria-label="排序方式">
+                    <option value="date_desc">按拍摄日期（新→旧）</option>
+                    <option value="date_asc">按拍摄日期（旧→新）</option>
+                    <option value="confidence_asc">置信度（低→高，优先复核）</option>
+                    <option value="confidence_desc">置信度（高→低）</option>
+                    <option value="quality_desc">裁切质量（高→低）</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-2 col-lg-1">
+                <select id="filter-limit" class="form-select form-select-sm" aria-label="每页数量">
+                    <option value="20">20/页</option>
+                    <option value="50" selected>50/页</option>
+                    <option value="100">100/页</option>
+                </select>
+            </div>
+            <div class="col-lg-2 d-flex align-items-center justify-content-lg-end">
+                <span id="active-taxonomy-chip" class="badge bg-info text-dark d-none text-truncate" style="max-width: 100%;"></span>
+            </div>
+        </form>
+    </div>
 
-                <!-- Pagination Bottom (由JavaScript动态渲染，静态占位符保留结构) -->
-                <div class="d-flex justify-content-center mt-4 mb-5" id="pagination-bottom">
+    <!-- 主工作区：左侧分类树 + 右侧照片墙 / 鸟种图鉴 -->
+    <div class="row g-3">
+        <div id="taxonomy-sidebar-col" class="col-lg-3 col-xl-2">
+            <div class="ws-card ws-gallery-sidebar">
+                <div class="ws-card-header py-2 px-3 d-flex justify-content-between align-items-center">
+                    <span class="small fw-semibold">🌿 物种分类树</span>
+                    <div class="btn-group btn-group-sm">
+                        <button id="expand-all-btn" type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" title="全部展开">＋</button>
+                        <button id="collapse-all-btn" type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" title="全部折叠">－</button>
+                        <button id="reset-tree-btn" type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" title="重置分类筛选">↺</button>
+                    </div>
+                </div>
+                <div class="ws-gallery-sidebar-body">
+                    <div id="taxonomy-tree" class="small ws-muted px-2 py-2">正在加载分类树…</div>
+                </div>
+                <div id="taxonomy-info" class="px-3 py-2 small ws-muted border-top d-none" style="border-color: var(--ws-border) !important;"></div>
+            </div>
+        </div>
+
+        <div id="gallery-main-col" class="col-lg-9 col-xl-10">
+            <div class="ws-card px-3 py-2 mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div id="gallery-summary" class="small ws-muted">正在加载照片…</div>
+                <div class="d-flex align-items-center gap-2">
+                    <button id="select-page-btn" type="button" class="btn btn-outline-secondary btn-sm">全选本页</button>
+                    <div id="pagination-top" class="btn-group btn-group-sm"></div>
+                </div>
+            </div>
+
+            <div id="gallery-empty" class="ws-card p-5 text-center ws-muted d-none">
+                当前筛选条件下暂无符合的照片，试试清除筛选或前往 <a href="/admin">任务管理</a> 扫描照片库。
+            </div>
+
+            <div id="photo-gallery-container" class="ws-photo-grid"></div>
+            <div id="species-cards-container" class="ws-species-grid d-none"></div>
+
+            <div id="pagination-bottom" class="d-flex justify-content-center mt-4 mb-5"></div>
+        </div>
+    </div>
+</div>
+
+<!-- 多选批量操作浮动栏 -->
+<div id="batch-action-bar" class="ws-batch-bar d-none">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div class="d-flex align-items-center gap-2">
+            <span id="batch-selected-count" class="badge bg-info text-dark">已选 0 张</span>
+            <button id="batch-select-page-btn" type="button" class="btn btn-outline-secondary btn-sm">全选本页</button>
+            <button id="batch-clear-btn" type="button" class="btn btn-outline-secondary btn-sm">取消选择</button>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+            <button id="batch-confirm-btn" type="button" class="btn btn-success btn-sm">✓ 批量确认 AI 正确</button>
+            <button id="batch-edit-btn" type="button" class="btn btn-primary btn-sm">✎ 批量修正鸟种</button>
+        </div>
+    </div>
+</div>
+
+<!-- 全屏暗房 Lightbox 大图 + EXIF 检查面板 -->
+<div class="modal fade" id="lightbox-modal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-fullscreen">
+        <div class="modal-content">
+            <div class="modal-header py-2 gap-2 flex-wrap">
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <h5 id="lb-title" class="modal-title mb-0"></h5>
+                    <span id="lb-sci" class="small fst-italic ws-muted"></span>
+                    <span id="lb-counter" class="badge bg-secondary"></span>
+                </div>
+                <div class="d-flex align-items-center gap-2 ms-auto">
+                    <div class="btn-group btn-group-sm" role="group" aria-label="切换裁切与原图">
+                        <button id="lb-view-processed" type="button" class="btn btn-primary active">裁切图</button>
+                        <button id="lb-view-raw" type="button" class="btn btn-outline-primary">原图</button>
+                    </div>
+                    <button type="button" class="btn-close ms-2" data-bs-dismiss="modal" aria-label="关闭"></button>
+                </div>
+            </div>
+            <div class="modal-body p-2 p-md-3">
+                <div class="ws-lightbox-layout">
+                    <div class="ws-lightbox-stage">
+                        <button id="lb-prev-btn" type="button" class="ws-lightbox-nav prev" title="上一张 (←)">‹</button>
+                        <img id="lb-image" alt="照片预览">
+                        <button id="lb-next-btn" type="button" class="ws-lightbox-nav next" title="下一张 (→)">›</button>
+                    </div>
+
+                    <aside class="ws-lightbox-panel">
+                        <div>
+                            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                                <span id="lb-verify-badge" class="badge"></span>
+                                <span id="lb-conf-badge" class="badge text-bg-secondary"></span>
+                            </div>
+                            <div class="small ws-muted" id="lb-date-loc"></div>
+                            <div class="small ws-muted text-break mt-1" id="lb-filename"></div>
+                        </div>
+
+                        <div class="d-grid gap-2">
+                            <button id="lb-confirm-btn" type="button" class="btn btn-success btn-sm">✓ 确认 AI 识别正确</button>
+                            <button id="lb-edit-btn" type="button" class="btn btn-outline-primary btn-sm">✎ 修正鸟种名称</button>
+                            <div class="btn-group btn-group-sm">
+                                <a id="lb-dl-processed" class="btn btn-outline-secondary" download>下载裁切图</a>
+                                <a id="lb-dl-raw" class="btn btn-outline-secondary" download>下载原图</a>
+                            </div>
+                        </div>
+
+                        <div class="border-top pt-2" style="border-color: var(--ws-border) !important;">
+                            <div class="small fw-semibold mb-2">📷 拍摄参数与 EXIF 信息</div>
+                            <div id="lb-exif-body" class="small ws-muted">正在读取拍摄参数…</div>
+                        </div>
+
+                        <div id="lb-candidates-box" class="border-top pt-2 d-none" style="border-color: var(--ws-border) !important;">
+                            <div class="small fw-semibold mb-2">🤖 AI 候选鸟种</div>
+                            <div id="lb-candidates-list" class="d-flex flex-column gap-1 small"></div>
+                        </div>
+                    </aside>
                 </div>
             </div>
         </div>
     </div>
+</div>
 
-    <!-- Edit Modal -->
-    <div class="modal fade" id="editModal" tabindex="-1">
-        <div class="modal-dialog">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title">Correct Identification</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+<!-- 单张 / 批量修正鸟种弹窗 -->
+<div class="modal fade" id="species-edit-modal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div>
+                    <h5 id="species-modal-title" class="modal-title mb-0">修正鸟种识别</h5>
+                    <div id="species-modal-subtitle" class="small ws-muted"></div>
                 </div>
-                <div class="modal-body">
-                    <input type="hidden" id="edit-photo-id">
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body">
+                <div id="ai-candidates-section" class="mb-3 d-none">
+                    <div class="small ws-muted mb-2">AI 候选列表（点击直接应用）：</div>
+                    <div id="ai-candidates-list" class="list-group"></div>
+                    <hr>
+                </div>
 
-                    <!-- AI Candidates Section -->
-                    <div id="ai-candidates-section" class="mb-3 d-none">
-                        <label class="form-label text-muted small">AI Alternatives (Click to Select)</label>
-                        <div id="ai-candidates-list" class="list-group mb-3"></div>
-                        <hr>
-                    </div>
-
-                    <div class="mb-3">
-                        <label class="form-label">Search Manual Override</label>
-                        <input type="text" class="form-control" id="species-search" placeholder="Type name...">
-                        <div id="search-results" class="list-group mt-2"></div>
-                    </div>
+                <div>
+                    <label for="species-search-input" class="form-label small fw-semibold">手动检索 AviList 鸟种（支持中文单字、拼音关键词或拉丁学名）</label>
+                    <input id="species-search-input" type="text" class="form-control form-control-sm" placeholder="例如：鸥、雀、Passer montanus">
+                    <div id="species-search-results" class="list-group mt-2" style="max-height: 280px; overflow-y: auto;"></div>
                 </div>
             </div>
         </div>
     </div>
-
-    <script src="/lib/js/bootstrap.bundle.min.js"></script>
-    <script>
-        // ========================
-        // 0. Configuration
-        // ========================
-        const CONFIG = {
-            defaultExpandLevel: 'none',  // 'none': 不展开任何节点, 'order': 展开到目, 'family': 展开到科, 'genus': 展开到属
-            includeEmptyNodes: false,    // 默认不显示空节点
-            rememberExpandState: true,  // 记住用户展开状态
-            expandStateKey: 'wingscribe_tree_expand_state'
-        };
-
-        // ========================
-        // 1. Taxonomy Tree Logic
-        // ========================
-        let currentTaxonomyFilter = null; // {type: 'order'|'family'|'genus'|'species', value: string}
-        let currentTaxonomyTree = null;
-        let currentOffset = 0;  // 当前分页偏移量
-        let currentLimit = {{ limit }};  // 从服务器同步limit值
-        let expandState = {};
-
-        // 加载保存的展开状态
-        function loadExpandState() {
-            try {
-                const saved = localStorage.getItem(CONFIG.expandStateKey);
-                if (saved) {
-                    expandState = JSON.parse(saved);
-                }
-            } catch (e) {
-                console.error('Failed to load expand state:', e);
-            }
-        }
-
-        // 保存展开状态
-        function saveExpandState() {
-            try {
-                localStorage.setItem(CONFIG.expandStateKey, JSON.stringify(expandState));
-            } catch (e) {
-                console.error('Failed to save expand state:', e);
-            }
-        }
-
-        function loadTaxonomyTree(includeEmpty = CONFIG.includeEmptyNodes, dateFilter = null, defaultLevel = CONFIG.defaultExpandLevel) {
-            const treeContainer = document.getElementById('taxonomy-tree');
-            treeContainer.innerHTML = '<div class="text-center text-muted py-3">加载中...</div>';
-
-            let url = `/api/taxonomy/tree?include_empty=${includeEmpty}`;
-            if (dateFilter) {
-                url += `&date=${dateFilter}`;
-            }
-
-            fetch(url)
-                .then(r => {
-                    if (!r.ok) throw new Error('Network response was not ok');
-                    return r.json();
-                })
-                .then(data => {
-                    // 验证数据格式
-                    if (!Array.isArray(data)) {
-                        throw new Error('Invalid data format: expected array');
-                    }
-                    currentTaxonomyTree = data;
-                    if (!data || data.length === 0) {
-                        treeContainer.innerHTML = '<div class="text-center text-muted py-3">暂无数据</div>';
-                        return;
-                    }
-                    renderTree(data, treeContainer, defaultLevel);
-                })
-                .catch(err => {
-                    console.error('Failed to load taxonomy tree:', err);
-                    treeContainer.innerHTML = '<div class="text-center text-danger py-3">加载失败: ' + err.message + '</div>';
-                });
-        }
-
-        function renderTree(orders, container, expandToLevel = CONFIG.defaultExpandLevel) {
-            container.innerHTML = '';
-            const ul = document.createElement('ul');
-            ul.className = 'list-unstyled ps-0';
-            ul.style.marginBottom = '0';
-
-            orders.forEach(order => {
-                const li = renderOrderNode(order, expandToLevel);
-                if (li) ul.appendChild(li);  // 只添加非null的节点
-            });
-
-            container.appendChild(ul);
-        }
-
-        function renderOrderNode(order, expandToLevel) {
-            // 检查是否应该渲染该节点（不包含空节点）
-            if (!order.photo_count && !CONFIG.includeEmptyNodes) {
-                return null;
-            }
-
-            const li = document.createElement('li');
-            li.style.marginBottom = '2px';
-
-            const node = document.createElement('div');
-            node.className = 'tree-node';
-            node.dataset.type = 'order';
-            node.dataset.value = order.order_cn;
-            node.dataset.sci = order.order_sci;
-            node.innerHTML = `
-                <span class="tree-toggle">▶</span>
-                ${order.order_cn}
-                <span class="node-count">(${order.photo_count})</span>
-            `;
-
-            // 检查是否应该展开
-            const shouldExpand = expandToLevel === 'order' || expandState[`order_${order.order_cn}`];
-            const childrenDiv = document.createElement('div');
-            childrenDiv.className = 'tree-children' + (shouldExpand ? ' expanded' : '');
-
-            // 渲染子节点
-            if (order.families && order.families.length > 0) {
-                order.families.forEach(family => {
-                    const familyLi = renderFamilyNode(family, order.order_sci, expandToLevel);
-                    if (familyLi) {
-                        childrenDiv.appendChild(familyLi);
-                    }
-                });
-            }
-
-            node.onclick = (e) => {
-                e.stopPropagation();
-                toggleNode(node);
-                filterByTaxonomy('order', order.order_cn, order.order_sci);
-            };
-
-            li.appendChild(node);
-            li.appendChild(childrenDiv);
-            return li;
-        }
-
-        function renderFamilyNode(family, orderSci, expandToLevel) {
-            // 检查是否应该渲染该节点
-            if (family.photo_count === 0 && !CONFIG.includeEmptyNodes) {
-                return null;
-            }
-
-            const li = document.createElement('li');
-            li.style.marginBottom = '2px';
-
-            const node = document.createElement('div');
-            node.className = 'tree-node';
-            node.dataset.type = 'family';
-            node.dataset.value = family.family_cn;
-            node.dataset.sci = family.family_sci;
-            node.innerHTML = `
-                <span class="tree-toggle">▶</span>
-                ${family.family_cn}
-                <span class="node-count">(${family.photo_count})</span>
-            `;
-
-            const shouldExpand = expandToLevel === 'family' || expandState[`family_${family.family_cn}`];
-            const childrenDiv = document.createElement('div');
-            childrenDiv.className = 'tree-children' + (shouldExpand ? ' expanded' : '');
-
-            if (family.genera && family.genera.length > 0) {
-                family.genera.forEach(genus => {
-                    const genusLi = renderGenusNode(genus, orderSci, family.family_sci, expandToLevel);
-                    if (genusLi) {
-                        childrenDiv.appendChild(genusLi);
-                    }
-                });
-            }
-
-            node.onclick = (e) => {
-                e.stopPropagation();
-                toggleNode(node);
-                filterByTaxonomy('family', family.family_cn, orderSci, node.dataset.sci);
-            };
-
-            li.appendChild(node);
-            li.appendChild(childrenDiv);
-            return li;
-        }
-
-        function renderGenusNode(genus, orderSci, familySci, expandToLevel) {
-            // 检查是否应该渲染该节点
-            if (genus.photo_count === 0 && !CONFIG.includeEmptyNodes) {
-                return null;
-            }
-
-            const li = document.createElement('li');
-            li.style.marginBottom = '2px';
-
-            const node = document.createElement('div');
-            node.className = 'tree-node';
-            node.dataset.type = 'genus';
-            node.dataset.value = genus.genus_cn;
-            node.dataset.sci = genus.genus_sci;
-            node.innerHTML = `
-                <span class="tree-toggle">▶</span>
-                ${genus.genus_cn}
-                <span class="node-count">(${genus.photo_count})</span>
-            `;
-
-            const shouldExpand = expandToLevel === 'genus' || expandState[`genus_${genus.genus_cn}`];
-            const childrenDiv = document.createElement('div');
-            childrenDiv.className = 'tree-children' + (shouldExpand ? ' expanded' : '');
-
-            if (genus.species && genus.species.length > 0) {
-                genus.species.forEach(sp => {
-                    const spLi = renderSpeciesNode(sp, orderSci, familySci, genus.genus_sci);
-                    if (spLi) childrenDiv.appendChild(spLi);
-                });
-            }
-
-            node.onclick = (e) => {
-                e.stopPropagation();
-                toggleNode(node);
-                filterByTaxonomy('genus', genus.genus_cn, orderSci, familySci, node.dataset.sci);
-            };
-
-            li.appendChild(node);
-            li.appendChild(childrenDiv);
-            return li;
-        }
-
-        function renderSpeciesNode(species, orderSci, familySci, genusSci) {
-            // 检查是否应该渲染该节点（photo_count 为 0 时不渲染）
-            if (species.photo_count === 0 && !CONFIG.includeEmptyNodes) {
-                return null;
-            }
-
-            const li = document.createElement('li');
-            li.style.marginBottom = '2px';
-
-            const node = document.createElement('div');
-            node.className = 'tree-node';
-            node.dataset.type = 'species';
-            node.dataset.value = species.scientific_name;
-            node.dataset.sci = species.scientific_name;
-            node.innerHTML = `
-                <span class="tree-toggle" style="visibility: hidden;">◦</span>
-                ${species.chinese_name}
-                <span class="node-count">(${species.photo_count})</span>
-            `;
-            node.onclick = (e) => {
-                e.stopPropagation();
-                highlightNode(node);
-                filterByTaxonomy('species', species.scientific_name, orderSci, familySci, genusSci);
-            };
-
-            li.appendChild(node);
-            return li;
-        }
-
-        function toggleNode(node) {
-            const children = node.nextElementSibling;
-            const toggle = node.querySelector('.tree-toggle');
-
-            if (children && children.classList.contains('tree-children')) {
-                const isExpanded = children.classList.toggle('expanded');
-                toggle.textContent = isExpanded ? '▼' : '▶';
-
-                // 保存展开状态
-                const type = node.dataset.type;
-                const value = node.dataset.value;
-                if (type && value) {
-                    expandState[`${type}_${value}`] = isExpanded;
-                    if (CONFIG.rememberExpandState) {
-                        saveExpandState();
-                    }
-                }
-            }
-        }
-
-        function highlightNode(node) {
-            // Remove active class from all nodes
-            document.querySelectorAll('.tree-node.active').forEach(n => n.classList.remove('active'));
-            // Add active class to current node
-            node.classList.add('active');
-        }
-
-        function filterByTaxonomy(type, value, orderSsci = null, familySsci = null, genusSsci = null) {
-            currentTaxonomyFilter = { type, value, orderSsci, familySsci, genusSsci };
-            currentOffset = 0;
-
-            // Build URL
-            let url = `/api/photos/by_taxonomy?`;
-
-            // 使用拉丁名（ssi）构建查询参数，避免中文编码问题
-            if (orderSsci) url += `order_sci=${encodeURIComponent(orderSsci)}&`;
-            if (familySsci) url += `family_sci=${encodeURIComponent(familySsci)}&`;
-            if (genusSsci) url += `genus_sci=${encodeURIComponent(genusSsci)}&`;
-            if (value && type === 'species') url += `scientific_name=${encodeURIComponent(value)}&`;
-            url += `limit=${currentLimit}&offset=0`;
-
-            // Update taxonomy info panel
-            updateTaxonomyInfo(type, value);
-
-            // Update photos grid
-            updatePhotoGrid(url);
-        }
-
-        function updateTaxonomyInfo(type, value) {
-            const infoPanel = document.getElementById('taxonomy-info');
-            if (!infoPanel) return;
-
-            let info = '';
-            switch (type) {
-                case 'order':
-                    info = `<strong>目:</strong> ${value}`;
-                    break;
-                case 'family':
-                    info = `<strong>科:</strong> ${value}`;
-                    break;
-                case 'genus':
-                    info = `<strong>属:</strong> ${value}`;
-                    break;
-                case 'species':
-                    info = `<strong>物种:</strong> ${value}`;
-                    break;
-            }
-            infoPanel.innerHTML = info;
-            infoPanel.classList.add('expanded');
-        }
-
-        function updatePhotoGrid(url) {
-            const photosContainer = document.getElementById('photo-gallery-container');
-            const statusContainer = document.querySelector('.status-bar');
-
-            if (statusContainer) {
-                statusContainer.innerHTML = '<span class="text-muted small">加载中...</span>';
-            }
-
-            if (photosContainer) {
-                photosContainer.innerHTML = '<div class="col-12 text-center py-5"><div class="spinner-border" role="status"></div></div>';
-            }
-
-            fetch(url)
-                .then(r => r.json())
-                .then(data => {
-                    renderPhotos(data.photos);
-                    updateStatus(data, url);
-                })
-                .catch(err => {
-                    console.error('Failed to load photos:', err);
-                    if (photosContainer) {
-                        photosContainer.innerHTML = '<div class="col-12 text-center text-danger py-5">加载失败</div>';
-                    }
-                });
-        }
-
-        function renderPhotos(photos) {
-            const photosContainer = document.getElementById('photo-gallery-container');
-            if (!photosContainer) return;
-
-            if (!photos || photos.length === 0) {
-                photosContainer.innerHTML = '<div class="text-center py-5 w-100"><div class="alert alert-warning">该分类下暂无照片</div></div>';
-                return;
-            }
-
-            let html = '';
-            for (let i = 0; i < photos.length; i++) {
-                const photo = photos[i];
-                const isUncertain = photo.primary_bird_cn === '待确认鸟种' || photo.scientific_name === 'Uncertain';
-                // 防止 null 值生成 /null 路径
-                const processedPath = photo.web_processed_path || '';
-                const rawPath = photo.web_raw_path || '';
-
-                html += `
-                <div class="photo-card">
-                    <div class="card h-100 shadow-sm ${isUncertain ? 'status-uncertain' : ''}">
-                        <div class="position-relative">
-                            <!-- Image Toggle Buttons -->
-                            <div class="btn-group btn-group-sm position-absolute top-0 start-0 m-1 view-toggle" style="z-index: 10;">
-                                <button class="btn btn-dark ${processedPath ? 'active' : ''}"
-                                        data-view="processed"
-                                        ${!processedPath ? 'disabled' : ''}>
-                                    裁切
-                                </button>
-                                <button class="btn btn-dark ${!processedPath && rawPath ? 'active' : ''}"
-                                        data-view="raw"
-                                        ${!rawPath ? 'disabled' : ''}>
-                                    原图
-                                </button>
-                            </div>
-                            <img src="${processedPath || rawPath}"
-                                 class="card-img-top main-img"
-                                 data-processed="${processedPath}"
-                                 data-raw="${rawPath}"
-                                 alt="${photo.primary_bird_cn}"
-                                 loading="lazy">
-                        </div>
-
-                        <div class="card-body">
-                            <h5 class="card-title">
-                                ${photo.primary_bird_cn}
-                                ${isUncertain ? '<span class="badge badge-uncertain small align-top">?</span>' : ''}
-                            </h5>
-                            <h6 class="card-subtitle mb-2 text-muted fst-italic">${photo.scientific_name}</h6>
-
-                            <div class="d-flex justify-content-between align-items-center mb-2">
-                                <span class="location-tag">📍 ${photo.location_tag}</span>
-                                <span class="badge bg-light text-dark border">
-                                    ${(photo.confidence_score * 100).toFixed(0)}%
-                                </span>
-                            </div>
-
-                            <div class="path-info" title="${photo.filename}">
-                                📁 ${photo.filename}
-                            </div>
-
-                            <div class="d-grid gap-2 mt-3">
-                                <button class="btn btn-sm btn-outline-primary edit-btn"
-                                        data-id="${photo.id}"
-                                        data-sci="${photo.scientific_name}"
-                                        data-cn="${photo.primary_bird_cn}"
-                                        data-candidates='${photo.candidates_json || "[]"}'>
-                                    ✏️ Correct ID
-                                </button>
-                                <div class="btn-group btn-group-sm">
-                                    ${processedPath ? `<a href="${processedPath}" download class="btn btn-outline-secondary">Download Crop</a>` : ''}
-                                    ${rawPath ? `<a href="${rawPath}" download class="btn btn-outline-secondary">Original</a>` : ''}
-                                </div>
-                            </div>
-                        </div>
-                        <div class="card-footer text-muted small">
-                            ${photo.captured_date}
-                        </div>
-                    </div>
-                </div>
-                `;
-            }
-
-            photosContainer.innerHTML = html;
-
-            // Re-attach event handlers
-            attachImageToggleHandlers();
-            attachEditModalHandlers();
-        }
-
-        function updateStatus(data, url) {
-            const statusContainer = document.querySelector('.status-bar');
-            if (!statusContainer) return;
-
-            const total = data.total_count || 0;
-            const offset = data.offset || currentOffset;
-            const limit = data.limit || currentLimit;
-            const showing = data.photos ? data.photos.length : 0;
-            const start = offset + 1;
-            const end = offset + showing;
-            const hasPrev = offset > 0;
-            const hasNext = offset + limit < total;
-
-            // 更新偏移量
-            currentOffset = offset;
-            currentLimit = limit;
-
-            statusContainer.innerHTML = `
-                <span class="text-muted small">
-                    Showing ${start}-${end} of ${total} photos
-                    ${currentTaxonomyFilter ? ` | 筛选: ${currentTaxonomyFilter.type} = ${currentTaxonomyFilter.value}` : ''}
-                </span>
-                <div class="btn-group btn-group-sm">
-                    <button class="btn btn-outline-secondary ${!hasPrev ? 'disabled' : ''}"
-                            onclick="changePage(-${limit})">Previous</button>
-                    <button class="btn btn-outline-secondary ${!hasNext ? 'disabled' : ''}"
-                            onclick="changePage(${limit})">Next</button>
-                    <button class="btn btn-outline-secondary" onclick="clearTaxonomyFilter()">清除筛选</button>
-                </div>
-            `;
-
-            // 同步渲染底部翻页按钮
-            renderPaginationBottom(hasPrev, hasNext);
-        }
-
-        function renderPaginationBottom(hasPrev, hasNext) {
-            const container = document.getElementById('pagination-bottom');
-            if (!container) return;
-
-            container.innerHTML = `
-                <div class="btn-group btn-group-sm">
-                    <button class="btn btn-outline-secondary ${!hasPrev ? 'disabled' : ''}"
-                            onclick="changePage(-${currentLimit})">Previous</button>
-                    <button class="btn btn-outline-secondary ${!hasNext ? 'disabled' : ''}"
-                            onclick="changePage(${currentLimit})">Next</button>
-                    <button class="btn btn-outline-secondary" onclick="clearTaxonomyFilter()">清除筛选</button>
-                </div>
-            `;
-        }
-
-        function clearTaxonomyFilter() {
-            currentTaxonomyFilter = null;
-            currentOffset = 0;
-            document.querySelectorAll('.tree-node.active').forEach(n => n.classList.remove('active'));
-
-            // 隐藏分类信息面板
-            const infoPanel = document.getElementById('taxonomy-info');
-            if (infoPanel) {
-                infoPanel.classList.remove('expanded');
-            }
-
-            // Reload page
-            window.location.href = '/';
-        }
-
-        // 分页函数
-        function changePage(delta) {
-            const newOffset = currentOffset + delta;
-            if (newOffset < 0) return;
-
-            if (currentTaxonomyFilter) {
-                // 带筛选的分页
-                const f = currentTaxonomyFilter;
-                let url = `/api/photos/by_taxonomy?`;
-                if (f.orderSsci) url += `order_sci=${encodeURIComponent(f.orderSsci)}&`;
-                if (f.familySsci) url += `family_sci=${encodeURIComponent(f.familySsci)}&`;
-                if (f.genusSsci) url += `genus_sci=${encodeURIComponent(f.genusSsci)}&`;
-                if (f.value && f.type === 'species') url += `scientific_name=${encodeURIComponent(f.value)}&`;
-                url += `limit=${currentLimit}&offset=${newOffset}`;
-                updatePhotoGrid(url);
-            } else {
-                // 无筛选，刷新页面
-                window.location.href = `/?limit=${currentLimit}&offset=${newOffset}`;
-            }
-        }
-
-        // 展开所有节点
-        function expandAll() {
-            document.querySelectorAll('.tree-children').forEach(el => el.classList.add('expanded'));
-            document.querySelectorAll('.tree-toggle').forEach(el => el.textContent = '▼');
-
-            // 保存展开状态
-            document.querySelectorAll('.tree-node[data-type]').forEach(node => {
-                const type = node.dataset.type;
-                const value = node.dataset.value;
-                if (type && value) {
-                    expandState[`${type}_${value}`] = true;
-                }
-            });
-            if (CONFIG.rememberExpandState) {
-                saveExpandState();
-            }
-        }
-
-        // 折叠所有节点
-        function collapseAll() {
-            document.querySelectorAll('.tree-children').forEach(el => el.classList.remove('expanded'));
-            document.querySelectorAll('.tree-toggle').forEach(el => el.textContent = '▶');
-
-            // 保存展开状态
-            expandState = {};
-            if (CONFIG.rememberExpandState) {
-                saveExpandState();
-            }
-        }
-
-        // 展开到目级别
-        function expandToOrderLevel() {
-            collapseAll();
-            document.querySelectorAll('.tree-node[data-type="order"]').forEach(node => {
-                const children = node.nextElementSibling;
-                if (children && children.classList.contains('tree-children')) {
-                    children.classList.add('expanded');
-                    const toggle = node.querySelector('.tree-toggle');
-                    if (toggle) toggle.textContent = '▼';
-                    const type = node.dataset.type;
-                    const value = node.dataset.value;
-                    if (type && value) {
-                        expandState[`${type}_${value}`] = true;
-                    }
-                }
-            });
-            if (CONFIG.rememberExpandState) {
-                saveExpandState();
-            }
-        }
-
-        // Show/Hide Empty Toggle
-        const showEmptyToggle = document.getElementById('show-empty-toggle');
-        if (showEmptyToggle) {
-            showEmptyToggle.addEventListener('change', (e) => {
-                loadTaxonomyTree(e.target.checked, null, CONFIG.defaultExpandLevel);
-            });
-        }
-
-        // 按钮事件绑定
-        document.getElementById('expand-all-btn').addEventListener('click', expandAll);
-        document.getElementById('collapse-all-btn').addEventListener('click', collapseAll);
-        document.getElementById('reset-tree-btn').addEventListener('click', () => {
-            loadTaxonomyTree(true, null, CONFIG.defaultExpandLevel);
-        });
-
-        // ========================
-        // 2. Image Toggle (Raw/Processed) via Buttons
-        // ========================
-        function attachImageToggleHandlers() {
-            // 按钮点击切换
-            document.querySelectorAll('.view-toggle .btn').forEach(btn => {
-                btn.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    const card = btn.closest('.photo-card');
-                    const img = card.querySelector('.main-img');
-                    const view = btn.dataset.view;
-
-                    // 更新按钮状态
-                    card.querySelectorAll('.view-toggle .btn').forEach(b => b.classList.remove('active'));
-                    btn.classList.add('active');
-
-                    // 切换图片
-                    if (view === 'raw' && img.dataset.raw) {
-                        img.src = img.dataset.raw;
-                    } else if (view === 'processed' && img.dataset.processed) {
-                        img.src = img.dataset.processed;
-                    } else if (img.dataset.raw) {
-                        img.src = img.dataset.raw;
-                    }
-                });
-            });
-        }
-
-        // ========================
-        // 3. Edit Modal Logic
-        // ========================
-        const editModal = new bootstrap.Modal(document.getElementById('editModal'));
-        let currentPhotoId = null;
-
-        function attachEditModalHandlers() {
-            document.querySelectorAll('.edit-btn').forEach(btn => {
-                btn.addEventListener('click', () => {
-                    currentPhotoId = btn.dataset.id;
-                    document.getElementById('edit-photo-id').value = currentPhotoId;
-                    document.getElementById('species-search').value = '';
-                    document.getElementById('search-results').innerHTML = '';
-
-                    const candidatesData = btn.dataset.candidates;
-                    const candidatesList = document.getElementById('ai-candidates-list');
-                    const candidatesSection = document.getElementById('ai-candidates-section');
-
-                    candidatesList.innerHTML = '';
-                    try {
-                        const cands = JSON.parse(candidatesData);
-                        if (cands && cands.length > 0) {
-                            candidatesSection.classList.remove('d-none');
-                            cands.forEach(c => {
-                                const confPct = (c.score * 100).toFixed(1);
-                                const item = document.createElement('button');
-                                item.className = 'list-group-item list-group-item-action d-flex justify-content-between align-items-center';
-                                item.innerHTML = `
-                                    <span>${c.cn} <small class="text-muted">(${c.sci})</small></span>
-                                    <span class="badge bg-secondary rounded-pill">${confPct}%</span>
-                                `;
-                                item.onclick = () => selectSpecies(c.sci, c.cn);
-                                candidatesList.appendChild(item);
-                            });
-                        } else {
-                            candidatesSection.classList.add('d-none');
-                        }
-                    } catch(e) {
-                        console.error("Failed to parse candidates", e);
-                        candidatesSection.classList.add('d-none');
-                    }
-
-                    editModal.show();
-                });
-            });
-        }
-
-        // ========================
-        // 4. Search Species
-        // ========================
-        const searchInput = document.getElementById('species-search');
-        let debounceTimer;
-
-        searchInput.addEventListener('input', (e) => {
-            clearTimeout(debounceTimer);
-            debounceTimer = setTimeout(() => {
-                const q = e.target.value;
-                if (q.length < 2) return;
-
-                fetch(`/api/search_species?q=${encodeURIComponent(q)}`)
-                    .then(r => r.json())
-                    .then(data => {
-                        const html = data.map(sp => `
-                            <a href="#" class="list-group-item list-group-item-action"
-                               onclick="selectSpecies('${sp.scientific_name}', '${sp.chinese_name}')">
-                               ${sp.chinese_name} <i>(${sp.scientific_name})</i>
-                            </a>
-                        `).join('');
-                        document.getElementById('search-results').innerHTML = html;
-                    });
-            }, 300);
-        });
-
-        window.selectSpecies = (sci, cn) => {
-            if (!confirm(`更新为 ${cn}?`)) return;
-
-            fetch('/api/update_label', {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({
-                    photo_id: currentPhotoId,
-                    scientific_name: sci,
-                    chinese_name: cn
-                })
-            }).then(r => {
-                if (r.ok) location.reload();
-                else alert('更新失败');
-            });
-        };
-
-        // Initial load
-        loadExpandState();
-        loadTaxonomyTree(CONFIG.includeEmptyNodes, null, CONFIG.defaultExpandLevel);
-        attachImageToggleHandlers();
-        attachEditModalHandlers();  // 绑定初始页面的Correct ID按钮
-    </script>
-</body>
-</html>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="/lib/js/gallery.js"></script>
+{% endblock %}

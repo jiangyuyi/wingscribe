@@ -40,6 +40,7 @@ from src.web.config_helpers import (
 from src.web import path_helpers
 from src.web import config_service
 from src.web import location_service
+from src.web import gallery_service
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -47,6 +48,14 @@ logger = logging.getLogger(__name__)
 
 class UpdateLabelRequest(BaseModel):
     photo_id: int
+    scientific_name: str
+    chinese_name: str
+
+class ConfirmPhotosRequest(BaseModel):
+    photo_ids: List[int]
+
+class BatchUpdateLabelRequest(BaseModel):
+    photo_ids: List[int]
     scientific_name: str
     chinese_name: str
 
@@ -302,6 +311,7 @@ class WebRuntime:
             name="index.html",
             context={
                 "request": request,
+                "active_page": "gallery",
                 "photos": display_photos,
                 "query": q,
                 "current_filter": filter,
@@ -482,6 +492,97 @@ class WebRuntime:
     def search_taxonomy(self, q: str, limit: int = 20):
         """搜索分类信息（支持目、科、属、物种）"""
         return taxonomy_service.search_taxonomy(self.create_db_manager, q, limit)
+
+    def get_photos(
+        self,
+        q: str = "",
+        status: str = "",
+        date: str = "",
+        location: str = "",
+        order_sci: str = "",
+        family_sci: str = "",
+        genus_sci: str = "",
+        scientific_name: str = "",
+        sort: str = "date_desc",
+        limit: int = 50,
+        offset: int = 0,
+    ):
+        return gallery_service.list_photos(
+            self.get_db_conn,
+            self.resolve_web_path,
+            self.resolve_processed_web_path,
+            q=q,
+            status=status,
+            date=date,
+            location=location,
+            order_sci=order_sci,
+            family_sci=family_sci,
+            genus_sci=genus_sci,
+            scientific_name=scientific_name,
+            sort=sort,
+            limit=limit,
+            offset=offset,
+        )
+
+    def get_photo_exif(self, photo_id: int):
+        return gallery_service.get_photo_exif(
+            self.get_db_conn,
+            self.source_dirs,
+            self.processed_dir,
+            photo_id,
+        )
+
+    def confirm_photos(self, req: ConfirmPhotosRequest):
+        return gallery_service.confirm_photos(self.create_db_manager, req.photo_ids)
+
+    def batch_update_label(self, req: BatchUpdateLabelRequest):
+        unique_ids = list(dict.fromkeys(int(pid) for pid in req.photo_ids))
+        if not unique_ids or len(unique_ids) > 200:
+            raise HTTPException(status_code=400, detail="一次批量修正请勾选 1 到 200 张照片")
+        updated_ids = []
+        failed = []
+        for pid in unique_ids:
+            try:
+                self.update_label(
+                    UpdateLabelRequest(
+                        photo_id=pid,
+                        scientific_name=req.scientific_name,
+                        chinese_name=req.chinese_name,
+                    )
+                )
+                updated_ids.append(pid)
+            except HTTPException as exc:
+                failed.append({"photo_id": pid, "error": str(exc.detail)})
+            except Exception as exc:
+                failed.append({"photo_id": pid, "error": str(exc)})
+        return {
+            "status": "success" if not failed else "partial",
+            "updated_count": len(updated_ids),
+            "failed_count": len(failed),
+            "updated_ids": updated_ids,
+            "failed": failed,
+        }
+
+    def get_species_cards(
+        self,
+        q: str = "",
+        date: str = "",
+        order_sci: str = "",
+        family_sci: str = "",
+        genus_sci: str = "",
+        sort: str = "count_desc",
+    ):
+        return gallery_service.list_species_cards(
+            self.get_db_conn,
+            self.resolve_web_path,
+            self.resolve_processed_web_path,
+            q=q,
+            date=date,
+            order_sci=order_sci,
+            family_sci=family_sci,
+            genus_sci=genus_sci,
+            sort=sort,
+        )
 
 
     def update_label(self, req: UpdateLabelRequest):
@@ -805,6 +906,11 @@ def create_app(base_dir: Path = BASE_DIR, *, config_override=None) -> FastAPI:
     app.get("/api/taxonomy/tree")(runtime.get_taxonomy_tree)
     app.get("/api/taxonomy/stats")(runtime.get_taxonomy_stats)
     app.get("/api/photos/by_taxonomy")(runtime.get_photos_by_taxonomy)
+    app.get("/api/photos")(runtime.get_photos)
+    app.get("/api/photos/{photo_id}/exif")(runtime.get_photo_exif)
+    app.post("/api/photos/confirm")(runtime.confirm_photos)
+    app.post("/api/photos/batch_update_label")(runtime.batch_update_label)
+    app.get("/api/species/cards")(runtime.get_species_cards)
     app.get("/api/taxonomy/search")(runtime.search_taxonomy)
     app.post("/api/update_label")(runtime.update_label)
     app.get("/settings", response_class=HTMLResponse)(runtime.settings_page)

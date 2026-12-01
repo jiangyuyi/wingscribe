@@ -177,11 +177,18 @@ class TaskManager:
         return self._start(self._run_pipeline_thread_by_folders, (list(folder_paths), recursive),
                            "Starting pipeline for selected folders...")
 
+    def start_pipeline_from_culling(self, items, snapshot_id=None):
+        return self._start(self._run_pipeline_thread_from_culling, (list(items), snapshot_id),
+                           f"Starting recognition & archive for {len(items)} kept photo(s)...")
+
     def _run_pipeline_thread(self, start_date, end_date):
         self._execute(lambda runner: runner.run(start_date=start_date, end_date=end_date))
 
     def _run_pipeline_thread_by_folders(self, folder_paths, recursive):
         self._execute(lambda runner: runner.run_by_folders(folder_paths, recursive=recursive))
+
+    def _run_pipeline_thread_from_culling(self, items, snapshot_id):
+        self._execute(lambda runner: runner.run_from_culling(items, snapshot_id=snapshot_id))
 
     def _execute(self, run):
         root_logger = logging.getLogger()

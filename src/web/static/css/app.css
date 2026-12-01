@@ -195,3 +195,179 @@ body {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+
+/* --- Culling Studio --- */
+.ws-cull-toolbar {
+  position: sticky;
+  top: 57px;
+  z-index: 1020;
+  background-color: var(--ws-surface);
+  border: 1px solid var(--ws-border);
+  border-radius: 0.75rem;
+  box-shadow: var(--ws-shadow);
+  padding: 0.75rem 1rem;
+}
+
+.ws-cull-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 1rem;
+}
+
+.ws-cull-card {
+  background-color: var(--ws-surface);
+  border: 2px solid var(--ws-border);
+  border-radius: 0.7rem;
+  overflow: hidden;
+  transition: border-color 0.15s ease, opacity 0.15s ease, transform 0.15s ease;
+  display: flex;
+  flex-direction: column;
+}
+
+.ws-cull-card.state-keep {
+  border-color: #198754;
+}
+
+.ws-cull-card.state-reject {
+  border-color: rgba(220, 53, 69, 0.55);
+}
+
+.ws-cull-card.state-reject .ws-cull-thumb-wrap img {
+  opacity: 0.45;
+  filter: grayscale(35%);
+}
+
+.ws-cull-card.is-active {
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.45);
+  border-color: var(--ws-accent);
+}
+
+.ws-cull-thumb-wrap {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  background-color: var(--ws-console-bg);
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.ws-cull-thumb-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: opacity 0.15s ease, filter 0.15s ease;
+}
+
+.ws-cull-badges-top {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  right: 0.5rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  pointer-events: none;
+  gap: 0.35rem;
+}
+
+.ws-cull-card-body {
+  padding: 0.7rem 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  flex: 1;
+}
+
+.ws-decision-group .btn {
+  font-size: 0.8rem;
+  padding: 0.28rem 0.5rem;
+}
+
+.ws-kbd-hints {
+  font-size: 0.78rem;
+  color: var(--ws-text-muted);
+}
+
+.ws-kbd-hints kbd {
+  background-color: var(--ws-surface-2);
+  color: var(--ws-text);
+  border: 1px solid var(--ws-border);
+  border-radius: 0.25rem;
+  padding: 0.1rem 0.35rem;
+  font-size: 0.75rem;
+}
+
+.ws-compare-stage {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+  height: calc(100vh - 175px);
+  min-height: 360px;
+}
+
+.ws-compare-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background-color: var(--ws-surface);
+  border: 1px solid var(--ws-border);
+  border-radius: 0.6rem;
+  overflow: hidden;
+}
+
+.ws-compare-viewport {
+  flex: 1;
+  overflow: auto;
+  background-color: #07090c;
+  position: relative;
+  cursor: grab;
+  user-select: none;
+}
+
+.ws-compare-viewport.is-dragging {
+  cursor: grabbing;
+}
+
+.ws-compare-viewport img {
+  display: block;
+  max-width: none;
+  pointer-events: none;
+}
+
+.ws-blink-stage {
+  height: calc(100vh - 175px);
+  min-height: 360px;
+  display: flex;
+  flex-direction: column;
+  background-color: #07090c;
+  border: 1px solid var(--ws-border);
+  border-radius: 0.6rem;
+  overflow: hidden;
+  position: relative;
+}
+
+.ws-blink-viewport {
+  flex: 1;
+  overflow: auto;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  user-select: none;
+}
+
+.ws-blink-viewport img {
+  grid-area: 1 / 1;
+  max-width: none;
+  pointer-events: none;
+}
+
+@media (max-width: 767.98px) {
+  .ws-compare-stage {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+  .ws-compare-pane {
+    height: 45vh;
+  }
+}

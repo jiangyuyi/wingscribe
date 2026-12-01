@@ -1,4 +1,4 @@
-from PIL import Image
+from PIL import Image, ImageOps
 import logging
 from pathlib import Path
 from typing import List, Tuple
@@ -10,7 +10,8 @@ class ImageProcessor:
         box: List[float], 
         output_path: str, 
         target_size: int = 640, 
-        padding: int = 10
+        padding: int = 10,
+        exif_transpose: bool = False,
     ) -> bool:
         """
         Crop the image based on the bounding box and resize it to target_size.
@@ -18,6 +19,8 @@ class ImageProcessor:
         """
         try:
             with Image.open(image_path) as img:
+                if exif_transpose:
+                    img = ImageOps.exif_transpose(img)
                 width, height = img.size
                 x1, y1, x2, y2 = box
                 

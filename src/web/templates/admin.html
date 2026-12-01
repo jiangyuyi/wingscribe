@@ -1,694 +1,159 @@
-<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>飞羽志 WingScribe - Admin</title>
-    <link rel="icon" type="image/x-icon" href="/lib/favicon.ico">
-    <link href="/lib/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/bootstrap-icons/1.11.3/font/bootstrap-icons.min.css">
-    <style>
-        .console-box {
-            background: #1e1e1e;
-            color: #00ff00;
-            font-family: monospace;
-            height: 300px;
-            overflow-y: auto;
-            padding: 10px;
-            border-radius: 5px;
-            font-size: 0.9rem;
-        }
-        /* Tab 按钮样式修复 */
-        .nav-tabs .nav-link {
-            color: #adb5bd;
-        }
-        .nav-tabs .nav-link.active {
-            background-color: #212529;
-            color: #fff;
-            border-bottom-color: #212529;
-        }
-        /* 文件夹树样式 - 完全仿VS Code */
-        #folder-tree {
-            background: #1e1e1e;
-            color: #cccccc;
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            font-size: 13px;
-            border-radius: 4px;
-            padding: 4px 0;
-        }
-        #folder-tree ul {
-            list-style: none;
-            margin: 0;
-            padding: 0;
-        }
-        #folder-tree li {
-            display: block;
-            width: 100%;
-        }
-        #folder-tree .folder-row {
-            display: flex;
-            align-items: center;
-            padding: 2px 8px;
-            cursor: pointer;
-            user-select: none;
-            white-space: nowrap;
-        }
-        #folder-tree .folder-row:hover {
-            background: #2a2d2e;
-        }
-        #folder-tree .folder-row.selected {
-            background: #094771;
-        }
-        #folder-tree .folder-arrow {
-            display: inline-block;
-            width: 16px;
-            height: 16px;
-            margin-right: 4px;
-            color: #aaaaaa;
-            font-size: 10px;
-            line-height: 16px;
-            text-align: center;
-            flex-shrink: 0;
-        }
-        #folder-tree .folder-arrow:hover {
-            color: #ffffff;
-        }
-        #folder-tree .folder-checkbox {
-            margin-right: 6px;
-            accent-color: #4fc3f7;
-        }
-        #folder-tree .folder-name {
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-        #folder-tree .folder-children {
-            margin-left: 18px;
-        }
-        /* 选中的文件夹列表 */
-        #selected-paths {
-            background: #1e1e1e;
-            color: #4fc3f7;
-            font-family: monospace;
-            font-size: 12px;
-        }
-    </style>
-</head>
-<body>
-    <nav class="navbar navbar-expand-lg shadow-sm" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);">
-        <div class="container">
-            <a class="navbar-brand fw-bold text-white" href="/">
-                <span style="font-size: 1.3em;">🕊️</span> 飞羽志 <span class="opacity-75">| WingScribe</span>
-            </a>
-            <div class="navbar-nav">
-                <a class="nav-link text-white" href="/">返回画廊</a>
-                <a class="nav-link text-white" href="/settings"><i class="bi bi-gear-fill"></i> 配置</a>
-            </div>
+{% extends "base.html" %}
+{% set active_page = "admin" %}
+
+{% block title %}任务管理 · 飞羽志 WingScribe{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+    <div>
+        <h1 class="h4 mb-1">任务管理与系统维护</h1>
+        <div class="small ws-muted">批量扫描识别、查看实时处理日志、管理历史任务与重建统计</div>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="/culling" class="btn btn-sm btn-outline-info">前往连拍选片</a>
+        <a href="/" class="btn btn-sm btn-outline-secondary">返回图库</a>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-md-6">
+        <div class="ws-card p-4 text-center h-100">
+            <div id="total-photos" class="ws-stat-value">{{ stats.total_photos }}</div>
+            <div class="small ws-muted mt-2">已归档照片总数</div>
         </div>
-    </nav>
-
-    <div class="container mt-4">
-        <h2>System Administration</h2>
-        
-        <!-- Stats Cards -->
-        <div class="row g-4 mb-4">
-            <div class="col-md-6">
-                <div class="card text-center h-100">
-                    <div class="card-body">
-                        <h3 class="display-4" id="total-photos">{{ stats.total_photos }}</h3>
-                        <p class="text-muted">Total Photos</p>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-6">
-                <div class="card text-center h-100">
-                    <div class="card-body">
-                        <h3 class="display-4" id="total-species">{{ stats.total_species }}</h3>
-                        <p class="text-muted">Unique Species</p>
-                    </div>
-                </div>
-            </div>
+    </div>
+    <div class="col-md-6">
+        <div class="ws-card p-4 text-center h-100">
+            <div id="total-species" class="ws-stat-value">{{ stats.total_species }}</div>
+            <div class="small ws-muted mt-2">已记录鸟种数</div>
         </div>
+    </div>
+</div>
 
-        <div class="row">
-            <!-- Pipeline Control - Full Width -->
-            <div class="col-12">
-                <div class="card mb-4">
-                    <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
-                        <h5 class="mb-0">Batch Processing</h5>
-                        <button id="start-btn" class="btn btn-light btn-sm">▶ Start Pipeline</button>
-                    </div>
-                    <div class="card-body bg-dark text-white">
-                        <!-- Tab Navigation -->
-                        <ul class="nav nav-tabs mb-3" id="pipelineTabs" role="tablist">
-                            <li class="nav-item" role="presentation">
-                                <button class="nav-link active text-white" id="date-tab" data-bs-toggle="tab" data-bs-target="#date-range-panel" type="button" role="tab">
-                                    By Date Range
-                                </button>
-                            </li>
-                            <li class="nav-item" role="presentation">
-                                <button class="nav-link text-white" id="folder-tab" data-bs-toggle="tab" data-bs-target="#folder-panel" type="button" role="tab">
-                                    By Folders
-                                </button>
-                            </li>
-                        </ul>
-
-                        <!-- Tab Content -->
-                        <div class="tab-content" id="pipelineTabContent">
-                            <!-- Date Range Panel -->
-                            <div class="tab-pane fade show active" id="date-range-panel" role="tabpanel">
-                                <div class="row g-2 mb-3 align-items-end">
-                                    <div class="col-md-4">
-                                        <label class="form-label small">Start Date</label>
-                                        <input type="date" id="start-date" class="form-control form-control-sm bg-secondary text-white border-0">
-                                    </div>
-                                    <div class="col-md-4">
-                                        <label class="form-label small">End Date</label>
-                                        <input type="date" id="end-date" class="form-control form-control-sm bg-secondary text-white border-0">
-                                    </div>
-                                    <div class="col-md-4">
-                                        <span class="small text-muted d-block mb-1">Filter by folder dates</span>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <!-- Folder Panel -->
-                            <div class="tab-pane fade" id="folder-panel" role="tabpanel">
-                                <!-- 已选列表在顶部 -->
-                                <div class="mb-3">
-                                    <div class="d-flex justify-content-between align-items-center mb-1">
-                                        <span class="small text-muted">Selected folders:</span>
-                                        <span class="small text-info" id="selected-count">0 selected</span>
-                                    </div>
-                                    <textarea id="selected-paths" class="form-control form-control-sm" rows="3" readonly placeholder="Click folders below to select..."></textarea>
-                                </div>
-                                <!-- 文件夹树在下方 -->
-                                <div class="mb-2">
-                                    <div class="small text-muted mb-2">Available folders (click to select):</div>
-                                    <div id="folder-tree" style="max-height: 250px; overflow-y: auto;">
-                                        <div class="text-center text-muted py-3">Loading...</div>
-                                    </div>
-                                </div>
-                                <div class="d-flex justify-content-between align-items-center">
-                                    <label class="form-check">
-                                        <input type="checkbox" id="recursive-folders" class="form-check-input" checked>
-                                        <span class="form-check-label small">Include subfolders</span>
-                                    </label>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="d-flex justify-content-between align-items-center mb-2">
-                            <span class="small text-muted">Console Output</span>
-                            <button onclick="clearConsole()" class="btn btn-sm btn-outline-secondary">Clear Log</button>
-                        </div>
-                        <!-- 进度条 -->
-                        <div id="task-state" class="small mb-2" role="status">正在读取任务状态…</div>
-                        <div id="progress-container" class="mb-2" style="display: none;">
-                            <div class="d-flex justify-content-between align-items-center">
-                                <span id="progress-text" class="small">0/0</span>
-                                <span id="progress-percent" class="small">0%</span>
-                            </div>
-                            <div class="progress" style="height: 8px;">
-                                <div id="progress-bar" class="progress-bar progress-bar-striped progress-bar-animated"
-                                     role="progressbar" style="width: 0%"></div>
-                            </div>
-                        </div>
-                        <div id="console" class="console-box">
-                            <div>Ready. Waiting for command...</div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Recent History -->
-                <div class="card mb-4">
-                    <div class="card-header">Recent Scans</div>
-                    <div class="card-body p-0">
-                        <table class="table table-striped mb-0 text-center small">
-                            <thead>
-                                <tr>
-                                    <th>Start Time</th>
-                                    <th>Range</th>
-                                    <th>Processed</th>
-                                    <th>Duration</th>
-                                    <th>Status</th>
-                                </tr>
-                            </thead>
-                            <tbody id="history-body">
-                                <tr><td colspan="5">Loading...</td></tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-
-                <!-- Danger Zone - 移到下面 -->
-                <div class="card border-danger mb-4">
-                    <div class="card-header bg-danger text-white">Danger Zone</div>
-                    <div class="card-body">
-                        <p class="small text-muted">This will delete the database and all processed images. Raw files are safe.</p>
-                        <button onclick="resetSystem()" class="btn btn-outline-danger w-100">⚠️ Factory Reset</button>
-                    </div>
-                </div>
-            </div>
+<div class="ws-card mb-4">
+    <div class="ws-card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <h2 class="h6 mb-0">批量识别与归档流水线</h2>
+        <div class="d-flex gap-2">
+            <button id="start-btn" type="button" class="btn btn-sm btn-primary">▶ 开始处理</button>
+            <button id="stop-btn" type="button" class="btn btn-sm btn-outline-danger" disabled>■ 停止任务</button>
         </div>
     </div>
 
-    <script src="/lib/js/bootstrap.bundle.min.js"></script>
-    <script>
-        // 1. WebSocket for Logs
-        const consoleBox = document.getElementById('console');
-        const startBtn = document.getElementById('start-btn');
-        let ws = null;
-        let wsConnected = false;
-        const MAX_LOG_LINES = 5000; // 日志行数上限
+    <div class="p-4">
+        <ul class="nav nav-pills mb-3" id="pipelineTabs" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link active" id="date-tab" data-bs-toggle="tab" data-bs-target="#date-range-panel" type="button" role="tab">
+                    按日期范围
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" id="folder-tab" data-bs-toggle="tab" data-bs-target="#folder-panel" type="button" role="tab">
+                    按目录选择
+                </button>
+            </li>
+        </ul>
 
-        // 清空日志
-        function clearConsole() {
-            consoleBox.innerHTML = '<div>Log cleared.</div>';
-        }
+        <div class="tab-content mb-3" id="pipelineTabContent">
+            <div class="tab-pane fade show active" id="date-range-panel" role="tabpanel">
+                <div class="row g-3 align-items-end">
+                    <div class="col-md-4">
+                        <label class="form-label small" for="start-date">开始日期</label>
+                        <input type="date" id="start-date" class="form-control form-control-sm">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small" for="end-date">结束日期</label>
+                        <input type="date" id="end-date" class="form-control form-control-sm">
+                    </div>
+                    <div class="col-md-4">
+                        <div class="small ws-muted">留空表示扫描全部已启用照片源（增量跳过已处理原片）</div>
+                    </div>
+                </div>
+            </div>
 
-        // 添加日志行并限制行数
-        function appendLog(text, color = null) {
-            const line = document.createElement('div');
-            line.textContent = text;
-            if (color) line.style.color = color;
-            consoleBox.appendChild(line);
+            <div class="tab-pane fade" id="folder-panel" role="tabpanel">
+                <div class="mb-3">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="small ws-muted">已选目录：</span>
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="small text-info" id="selected-count">已选 0 个目录</span>
+                            <button id="clear-folders-btn" type="button" class="btn btn-sm btn-outline-secondary py-0">清空选择</button>
+                        </div>
+                    </div>
+                    <textarea id="selected-paths" class="form-control form-control-sm" rows="3" readonly placeholder="点击下方目录树勾选需要处理的文件夹…"></textarea>
+                </div>
 
-            // 限制日志行数
-            while (consoleBox.children.length > MAX_LOG_LINES) {
-                consoleBox.removeChild(consoleBox.firstChild);
-            }
+                <div class="mb-2">
+                    <div class="small ws-muted mb-1">可选目录（点击箭头展开子目录）：</div>
+                    <div id="folder-tree" class="ws-folder-tree">
+                        <div class="text-center ws-muted py-3">正在加载目录…</div>
+                    </div>
+                </div>
 
-            consoleBox.scrollTop = consoleBox.scrollHeight;
-        }
+                <label class="form-check mt-2">
+                    <input type="checkbox" id="recursive-folders" class="form-check-input" checked>
+                    <span class="form-check-label small">包含子目录</span>
+                </label>
+            </div>
+        </div>
 
-        // 进度条功能
-        function showProgress() {
-            const container = document.getElementById('progress-container');
-            container.style.display = 'block';
-            const bar = document.getElementById('progress-bar');
-            bar.style.width = '0%';
-            bar.classList.add('progress-bar-striped', 'progress-bar-animated');
-            document.getElementById('progress-text').textContent = '0/0';
-            document.getElementById('progress-percent').textContent = '0%';
-        }
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <div id="task-state" class="small fw-semibold" role="status">正在读取任务状态…</div>
+            <button id="clear-console-btn" type="button" class="btn btn-sm btn-outline-secondary">清空日志</button>
+        </div>
 
-        function hideProgress() {
-            const container = document.getElementById('progress-container');
-            const bar = document.getElementById('progress-bar');
-            bar.classList.remove('progress-bar-striped', 'progress-bar-animated');
-            container.style.display = 'none';
-        }
+        <div id="progress-container" class="mb-3 d-none">
+            <div class="d-flex justify-content-between align-items-center small mb-1">
+                <span id="progress-text">0/0</span>
+                <span id="progress-percent">0%</span>
+            </div>
+            <div class="progress" style="height: 8px;">
+                <div id="progress-bar" class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" style="width: 0%"></div>
+            </div>
+        </div>
 
-        function updateProgress(processed, total) {
-            showProgress();
-            const percent = total > 0 ? Math.round((processed / total) * 100) : 0;
-            document.getElementById('progress-bar').style.width = percent + '%';
-            document.getElementById('progress-text').textContent = processed + '/' + total;
-            document.getElementById('progress-percent').textContent = percent + '%';
-        }
+        <div id="console" class="ws-console">等待任务启动…</div>
+    </div>
+</div>
 
-        function connectWS() {
-            const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-            const wsUrl = `${protocol}//${window.location.host}/ws/progress`;
-            console.log('[WS] Connecting to:', wsUrl);
-            ws = new WebSocket(wsUrl);
+<div class="ws-card mb-4">
+    <div class="ws-card-header">
+        <h2 class="h6 mb-0">最近扫描记录</h2>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 text-center small">
+            <thead>
+                <tr>
+                    <th>开始时间</th>
+                    <th>扫描范围</th>
+                    <th>新增归档</th>
+                    <th>耗时</th>
+                    <th>状态</th>
+                </tr>
+            </thead>
+            <tbody id="history-body">
+                <tr><td colspan="5" class="ws-muted py-3">正在加载…</td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
 
-            ws.onopen = () => {
-                console.log('[WS] Connected');
-                wsConnected = true;
-                appendLog('[WS] Connected to log server', '#666');
-            };
+<div class="ws-card border-danger">
+    <div class="ws-card-header text-danger">
+        <h2 class="h6 mb-0">系统维护与危险操作</h2>
+    </div>
+    <div class="p-4 d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
+        <div>
+            <div class="fw-semibold small mb-1">统计重建与库重置</div>
+            <div class="small ws-muted">“重置数据库与归档”会清空数据库与裁切输出目录，原始照片保持不变；若仍有未恢复的隔离原片，系统会阻止重置。</div>
+        </div>
+        <div class="d-flex flex-wrap gap-2 flex-shrink-0">
+            <button id="rebuild-stats-btn" type="button" class="btn btn-sm btn-outline-info">重建鸟种统计</button>
+            <button id="reset-system-btn" type="button" class="btn btn-sm btn-outline-danger">重置数据库与归档</button>
+        </div>
+    </div>
+</div>
+{% endblock %}
 
-            ws.onmessage = (event) => {
-                // 处理进度更新
-                const progressMatch = event.data.match(/\[PROGRESS\] (\d+)\/(\d+)/);
-                if (progressMatch) {
-                    const processed = parseInt(progressMatch[1]);
-                    const total = parseInt(progressMatch[2]);
-                    updateProgress(processed, total);
-                    return; // 不显示进度信息在日志中
-                }
-
-                appendLog(event.data);
-
-
-            };
-
-            ws.onerror = (error) => {
-                console.error('[WS] Error:', error);
-                appendLog('[WS] Error occurred', 'red');
-            };
-
-            ws.onclose = () => {
-                console.log('[WS] Disconnected');
-                wsConnected = false;
-                // Reconnect logic if needed
-                setTimeout(connectWS, 2000);
-            };
-        }
-
-        let lastTaskState = '';
-        async function refreshTaskState() {
-            try {
-                const response = await fetch('/api/pipeline/status');
-                if (!response.ok) throw new Error('Status unavailable');
-                const task = await response.json();
-                const labels = {idle: '未运行', starting: '正在初始化', running: '正在处理',
-                    stopping: '正在停止，等待已开始的处理结束', stopped: '已停止',
-                    completed: '已完成', failed: '处理失败', interrupted: '上次处理已中断，可重新扫描继续'};
-                document.getElementById('task-state').textContent =
-                    (labels[task.state] || task.state) + (task.error ? '：' + task.error : '');
-                startBtn.disabled = task.is_running;
-                startBtn.textContent = task.is_running ? '⏳ Running...' : '▶ Start Pipeline';
-                if (task.is_running && task.total > 0) updateProgress(task.processed, task.total);
-                const key = task.task_id + ':' + task.state;
-                if (key !== lastTaskState && ['completed', 'stopped', 'failed', 'interrupted'].includes(task.state)) {
-                    loadHistory();
-                    loadStats();
-                    hideProgress();
-                }
-                lastTaskState = key;
-            } catch (error) {
-                document.getElementById('task-state').textContent = '暂时无法读取任务状态，正在重试';
-            } finally {
-                setTimeout(refreshTaskState, 1000);
-            }
-        }
-        refreshTaskState();
-
-        connectWS();
-        loadHistory();
-
-        // Load Stats
-        function loadStats() {
-            fetch('/api/stats')
-                .then(r => r.json())
-                .then(data => {
-                    document.getElementById('total-photos').textContent = data.total_photos || 0;
-                    document.getElementById('total-species').textContent = data.total_species || 0;
-                });
-        }
-
-        // Load Folder Tree
-        let folderTreeData = [];
-        let selectedFolders = new Set();
-
-        function loadFolderTree() {
-            fetch('/api/pipeline/folders')
-                .then(r => r.json())
-                .then(data => {
-                    if (data.error) {
-                        document.getElementById('folder-tree').innerHTML = '<div class="text-danger small">Error: ' + data.error + '</div>';
-                        return;
-                    }
-                    folderTreeData = data.tree || [];
-                    renderFolderTree(folderTreeData, document.getElementById('folder-tree'));
-                })
-                .catch(err => {
-                    document.getElementById('folder-tree').innerHTML = '<div class="text-danger small">Load failed: ' + err + '</div>';
-                });
-        }
-
-        // Cache for loaded children
-        const childrenCache = {};
-
-        function renderFolderTree(nodes, container) {
-            if (!nodes || nodes.length === 0) {
-                container.innerHTML = '<div class="text-muted small py-2">No folders found</div>';
-                return;
-            }
-            const ul = document.createElement('ul');
-
-            nodes.forEach(node => {
-                const li = document.createElement('li');
-
-                // 行容器
-                const row = document.createElement('div');
-                row.className = 'folder-row';
-
-                // Check if has children in cache
-                const hasCachedChildren = childrenCache[node.path] && childrenCache[node.path].length > 0;
-
-                // Expand/collapse arrow
-                const arrowSpan = document.createElement('span');
-                arrowSpan.className = 'folder-arrow';
-                if (hasCachedChildren) {
-                    arrowSpan.textContent = '▼';
-                    arrowSpan.dataset.loaded = 'true';
-                } else {
-                    arrowSpan.textContent = '▶';
-                    arrowSpan.dataset.loaded = 'false';
-                }
-
-                // Click arrow to load/collapse children
-                arrowSpan.addEventListener('click', async (e) => {
-                    e.stopPropagation();
-                    const path = node.path;
-
-                    if (arrowSpan.dataset.loaded === 'true') {
-                        // Collapse - hide children
-                        const childLi = li.querySelector('.folder-children');
-                        if (childLi) {
-                            childLi.remove();
-                        }
-                        arrowSpan.textContent = '▶';
-                        arrowSpan.dataset.loaded = 'false';
-                    } else if (arrowSpan.dataset.loaded === 'false') {
-                        // Expand - load children from server
-                        arrowSpan.textContent = '⏳';
-                        try {
-                            const resp = await fetch(`/api/pipeline/folders/${encodeURIComponent(path)}`);
-                            const data = await resp.json();
-                            if (data.children && data.children.length > 0) {
-                                childrenCache[path] = data.children;
-                                const childUl = document.createElement('ul');
-                                childUl.className = 'folder-children';
-                                renderFolderTree(data.children, childUl);
-                                li.appendChild(childUl);
-                                arrowSpan.textContent = '▼';
-                                arrowSpan.dataset.loaded = 'true';
-                            } else {
-                                arrowSpan.textContent = '📁';
-                                arrowSpan.dataset.loaded = 'leaf';
-                            }
-                        } catch (err) {
-                            console.error('Failed to load children:', err);
-                            arrowSpan.textContent = '▶';
-                        }
-                    }
-                });
-
-                // Checkbox
-                const checkbox = document.createElement('input');
-                checkbox.type = 'checkbox';
-                checkbox.className = 'folder-checkbox';
-                checkbox.value = node.path;
-                checkbox.dataset.name = node.name;
-
-                if (selectedFolders.has(node.path)) {
-                    checkbox.checked = true;
-                    row.classList.add('selected');
-                }
-
-                checkbox.addEventListener('change', (e) => {
-                    if (e.target.checked) {
-                        selectedFolders.add(node.path);
-                        row.classList.add('selected');
-                    } else {
-                        selectedFolders.delete(node.path);
-                        row.classList.remove('selected');
-                    }
-                    updateSelectedPaths();
-                });
-
-                // Folder name
-                const nameSpan = document.createElement('span');
-                nameSpan.className = 'folder-name';
-                nameSpan.textContent = node.name;
-
-                // Click on name also toggles selection
-                nameSpan.addEventListener('click', () => {
-                    checkbox.checked = !checkbox.checked;
-                    checkbox.dispatchEvent(new Event('change'));
-                });
-
-                row.appendChild(arrowSpan);
-                row.appendChild(checkbox);
-                row.appendChild(nameSpan);
-                li.appendChild(row);
-                ul.appendChild(li);
-            });
-
-            container.innerHTML = '';
-            container.appendChild(ul);
-        }
-
-        function updateSelectedPaths() {
-            const textarea = document.getElementById('selected-paths');
-            const countDiv = document.getElementById('selected-count');
-
-            const paths = Array.from(selectedFolders).sort();
-            textarea.value = paths.join('\n');
-            countDiv.textContent = paths.length + ' folder(s) selected';
-        }
-
-        // Load folder tree when tab is clicked
-        document.getElementById('folder-tab').addEventListener('shown.bs.tab', loadFolderTree);
-        // Also load initially in case it's the default
-        setTimeout(loadFolderTree, 500);
-
-        // Load History
-        function loadHistory() {
-            fetch('/api/scan_history')
-                .then(r => r.json())
-                .then(data => {
-                    const tbody = document.getElementById('history-body');
-                    tbody.innerHTML = '';
-                    if (data.length === 0) {
-                        tbody.innerHTML = '<tr><td colspan="5">No history yet.</td></tr>';
-                        return;
-                    }
-                    data.forEach(row => {
-                        const tr = document.createElement('tr');
-                        // Check if this is a folder-based scan (starts with "Folders:")
-                        const isFolderMode = row.range_start && row.range_start.startsWith('Folders:');
-                        let rangeHtml;
-                        if (isFolderMode) {
-                            // For folder mode, show all paths separated by <br>
-                            const folderPaths = row.range_start.replace('Folders: ', '').split(',');
-                            rangeHtml = folderPaths.map(p => `<span class="text-info">${p}</span>`).join('<br>');
-                        } else {
-                            // For date mode, show date range with arrow
-                            rangeHtml = `${row.range_start}<br>⬇<br>${row.range_end}`;
-                        }
-                        tr.innerHTML = `
-                            <td>${row.start_time.split(' ')[0]}<br><small>${row.start_time.split(' ')[1]}</small></td>
-                            <td>${rangeHtml}</td>
-                            <td>${row.processed_count}</td>
-                            <td>${row.duration_seconds}s</td>
-                            <td>${row.status}</td>
-                        `;
-                        tbody.appendChild(tr);
-                    });
-                });
-        }
-
-        // 2. Start Pipeline
-        startBtn.addEventListener('click', () => {
-            // Check which tab is active
-            const dateTabActive = document.getElementById('date-tab').classList.contains('active');
-
-            if (dateTabActive) {
-                // Date range mode
-                const sDateRaw = document.getElementById('start-date').value;
-                const eDateRaw = document.getElementById('end-date').value;
-
-                // Convert 2023-10-01 -> 20231001
-                const sDate = sDateRaw ? sDateRaw.replace(/-/g, '') : null;
-                const eDate = eDateRaw ? eDateRaw.replace(/-/g, '') : null;
-
-                const msg = (sDate || eDate)
-                    ? `Start processing range [${sDate || 'Min'} - ${eDate || 'Max'}]?`
-                    : "Start processing ALL sources? (This might take a while)";
-
-                if(!confirm(msg)) return;
-
-                startBtn.disabled = true;
-                startBtn.textContent = "⏳ Running...";
-                // 显示进度条
-                showProgress();
-                // 不清空日志框，追加新请求信息
-                appendLog("=== Requesting new pipeline run ===", '#ff9800');
-                appendLog("Waiting for pipeline to start...");
-
-                fetch('/api/pipeline/start', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({
-                        start_date: sDate,
-                        end_date: eDate
-                    })
-                })
-                .then(r => r.json())
-                .then(data => {
-                    console.log('[API] Response:', data);
-                    if(data.status === 'error') {
-                        alert(data.message);
-                        startBtn.disabled = false;
-                        startBtn.textContent = "▶ Start Pipeline";
-                        appendLog('Error: ' + data.message, 'red');
-                    }
-                })
-                .catch(err => {
-                    console.error('[API] Error:', err);
-                    appendLog('Request failed: ' + err, 'red');
-                    startBtn.disabled = false;
-                    startBtn.textContent = "▶ Start Pipeline";
-                });
-            } else {
-                // Folder mode
-                const paths = Array.from(selectedFolders);
-                if (paths.length === 0) {
-                    alert('Please select at least one folder');
-                    return;
-                }
-
-                const recursive = document.getElementById('recursive-folders').checked;
-                const msg = `Start processing ${paths.length} folder(s)?${recursive ? ' (including subfolders)' : ''}`;
-
-                if(!confirm(msg)) return;
-
-                startBtn.disabled = true;
-                startBtn.textContent = "⏳ Running...";
-                // 显示进度条
-                showProgress();
-                // 不清空日志框，追加新请求信息
-                appendLog("=== Requesting new pipeline run ===", '#ff9800');
-                appendLog("Waiting for pipeline to start...");
-
-                fetch('/api/pipeline/start_by_folders', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({
-                        paths: paths,
-                        recursive: recursive
-                    })
-                })
-                .then(r => r.json())
-                .then(data => {
-                    console.log('[API] Response:', data);
-                    if(data.status === 'error') {
-                        alert(data.message);
-                        startBtn.disabled = false;
-                        startBtn.textContent = "▶ Start Pipeline";
-                        appendLog('Error: ' + data.message, 'red');
-                    }
-                })
-                .catch(err => {
-                    console.error('[API] Error:', err);
-                    appendLog('Request failed: ' + err, 'red');
-                    startBtn.disabled = false;
-                    startBtn.textContent = "▶ Start Pipeline";
-                });
-            }
-        });
-
-        // 3. Reset System
-        function resetSystem() {
-            if(!confirm("ARE YOU SURE? This will reset the database.")) return;
-            if(!confirm("Database will be cleared. Photos will remain.")) return;
-            
-            fetch('/api/admin/reset', {method: 'POST'})
-                .then(r => r.json())
-                .then(data => {
-                    if(data.status === 'success') {
-                        alert('System reset complete. Reloading...');
-                        location.reload();
-                    } else {
-                        alert('Error: ' + data.detail);
-                    }
-                });
-        }
-    </script>
-</body>
-</html>
+{% block extra_scripts %}
+<script src="/lib/js/admin.js"></script>
+{% endblock %}

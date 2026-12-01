@@ -99,6 +99,10 @@ class TaskManager:
                 cls._instance = cls()
             return cls._instance
 
+    def update_config(self, config_override):
+        with self._lock:
+            self._config_snapshot = deepcopy(config_override)
+
     def snapshot(self):
         with self._lock:
             return dict(task_id=self.task_id, state=self.state, is_running=self.is_running,

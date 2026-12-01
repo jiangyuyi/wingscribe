@@ -1,0 +1,197 @@
+:root,
+[data-bs-theme="dark"] {
+  --ws-bg: #0f1318;
+  --ws-surface: #171c23;
+  --ws-surface-2: #1f2630;
+  --ws-border: #2a3340;
+  --ws-accent: #38bdf8;
+  --ws-accent-hover: #0ea5e9;
+  --ws-text: #e6edf3;
+  --ws-text-muted: #8b949e;
+  --ws-console-bg: #0a0d11;
+  --ws-console-fg: #9be9a8;
+  --ws-tree-hover: #242c37;
+  --ws-tree-selected: #0f3a5d;
+  --ws-nav-bg: #131820;
+  --ws-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+[data-bs-theme="light"] {
+  --ws-bg: #f4f6f9;
+  --ws-surface: #ffffff;
+  --ws-surface-2: #f8fafc;
+  --ws-border: #dce3ec;
+  --ws-accent: #0284c7;
+  --ws-accent-hover: #0369a1;
+  --ws-text: #1e293b;
+  --ws-text-muted: #64748b;
+  --ws-console-bg: #0f172a;
+  --ws-console-fg: #86efac;
+  --ws-tree-hover: #eef2f7;
+  --ws-tree-selected: #dbeafe;
+  --ws-nav-bg: #ffffff;
+  --ws-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+}
+
+html,
+body {
+  background-color: var(--ws-bg);
+  color: var(--ws-text);
+  min-height: 100vh;
+}
+
+.ws-navbar {
+  background-color: var(--ws-nav-bg);
+  border-bottom: 1px solid var(--ws-border);
+  backdrop-filter: blur(8px);
+}
+
+.ws-brand {
+  color: var(--ws-text);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  text-decoration: none;
+}
+
+.ws-brand:hover {
+  color: var(--ws-accent);
+}
+
+.ws-nav-link {
+  color: var(--ws-text-muted);
+  border-radius: 0.5rem;
+  padding: 0.4rem 0.85rem;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  text-decoration: none;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.ws-nav-link:hover {
+  color: var(--ws-text);
+  background-color: var(--ws-surface-2);
+}
+
+.ws-nav-link.active {
+  color: #fff;
+  background-color: var(--ws-accent-hover);
+}
+
+.ws-card {
+  background-color: var(--ws-surface);
+  border: 1px solid var(--ws-border);
+  border-radius: 0.75rem;
+  box-shadow: var(--ws-shadow);
+}
+
+.ws-card-header {
+  background-color: var(--ws-surface-2);
+  border-bottom: 1px solid var(--ws-border);
+  padding: 0.85rem 1.25rem;
+  border-top-left-radius: 0.75rem;
+  border-top-right-radius: 0.75rem;
+}
+
+.ws-stat-value {
+  font-size: 2.25rem;
+  font-weight: 700;
+  color: var(--ws-accent);
+  line-height: 1.1;
+}
+
+.ws-muted {
+  color: var(--ws-text-muted);
+}
+
+.ws-console {
+  background-color: var(--ws-console-bg);
+  color: var(--ws-console-fg);
+  border: 1px solid var(--ws-border);
+  border-radius: 0.5rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+  height: 300px;
+  overflow-y: auto;
+  padding: 0.75rem 1rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.ws-folder-tree {
+  background-color: var(--ws-surface-2);
+  border: 1px solid var(--ws-border);
+  border-radius: 0.5rem;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 0.35rem 0;
+  font-size: 0.88rem;
+}
+
+.ws-folder-tree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ws-folder-tree .folder-row {
+  display: flex;
+  align-items: center;
+  padding: 0.25rem 0.65rem;
+  cursor: pointer;
+  user-select: none;
+  gap: 0.4rem;
+}
+
+.ws-folder-tree .folder-row:hover {
+  background-color: var(--ws-tree-hover);
+}
+
+.ws-folder-tree .folder-row.selected {
+  background-color: var(--ws-tree-selected);
+}
+
+.ws-folder-tree .folder-arrow {
+  width: 1rem;
+  text-align: center;
+  font-size: 0.75rem;
+  color: var(--ws-text-muted);
+  flex-shrink: 0;
+}
+
+.ws-folder-tree .folder-children {
+  margin-left: 1.15rem;
+}
+
+.ws-source-card {
+  background-color: var(--ws-surface-2);
+  border: 1px solid var(--ws-border);
+  border-radius: 0.6rem;
+  padding: 1rem;
+}
+
+.ws-sticky-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  background-color: var(--ws-surface);
+  border-top: 1px solid var(--ws-border);
+  padding: 0.9rem 1.25rem;
+  border-bottom-left-radius: 0.75rem;
+  border-bottom-right-radius: 0.75rem;
+}
+
+.ws-icon {
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.125em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

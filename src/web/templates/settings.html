@@ -1,613 +1,123 @@
-<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>飞羽志 WingScribe - 系统配置</title>
-    <link rel="icon" type="image/x-icon" href="/lib/favicon.ico">
-    <link href="/lib/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/bootstrap-icons/1.11.3/font/bootstrap-icons.min.css">
-    <style>
-        body {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            min-height: 100vh;
-        }
-        .config-container {
-            background: white;
-            border-radius: 12px;
-            box-shadow: 0 10px 40px rgba(0,0,0,0.2);
-            margin: 40px auto;
-            max-width: 900px;
-        }
-        .config-header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            padding: 25px 30px;
-            border-radius: 12px 12px 0 0;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-        .config-header h1 {
-            font-size: 1.8rem;
-            margin: 0;
-        }
-        .config-header .subtitle {
-            opacity: 0.9;
-            margin-top: 5px;
-        }
-        .config-header .subtitle {
-            opacity: 0.9;
-            margin-top: 5px;
-        }
-        .mode-toggle {
-            display: flex;
-            background: #f8f9fa;
-            border-radius: 8px;
-            padding: 4px;
-            margin: 20px 30px;
-        }
-        .mode-toggle .btn {
-            flex: 1;
-            border-radius: 6px;
-            padding: 10px 20px;
-            font-weight: 500;
-        }
-        .mode-toggle .btn.active {
-            background: #667eea;
-            color: white;
-            box-shadow: 0 2px 8px rgba(102, 126, 234, 0.4);
-        }
-        .config-section {
-            padding: 0 30px;
-        }
-        .section-title {
-            font-size: 1.1rem;
-            font-weight: 600;
-            color: #333;
-            padding: 20px 0 10px;
-            border-bottom: 1px solid #e9ecef;
-            margin-bottom: 15px;
-        }
-        .config-item {
-            margin-bottom: 20px;
-        }
-        .config-item label {
-            font-weight: 500;
-            color: #555;
-            margin-bottom: 5px;
-        }
-        .config-item .description {
-            font-size: 0.85rem;
-            color: #888;
-            margin-top: 4px;
-        }
-        .path-input-group {
-            display: flex;
-            gap: 8px;
-        }
-        .path-input-group input {
-            flex: 1;
-        }
-        .path-status {
-            font-size: 0.8rem;
-            margin-top: 4px;
-        }
-        .path-status.valid {
-            color: #28a745;
-        }
-        .path-status.invalid {
-            color: #dc3545;
-        }
-        .config-actions {
-            background: #f8f9fa;
-            padding: 20px 30px;
-            border-radius: 0 0 12px 12px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-        .advanced-section {
-            display: none;
-        }
-        .advanced-section.show {
-            display: block;
-        }
-        .form-control:focus, .form-select:focus {
-            border-color: #667eea;
-            box-shadow: 0 0 0 0.2rem rgba(102, 126, 234, 0.25);
-        }
-        .config-item.required label::after {
-            content: " *";
-            color: #dc3545;
-        }
-        .loading-overlay {
-            position: fixed;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            background: rgba(0,0,0,0.5);
-            display: none;
-            align-items: center;
-            justify-content: center;
-            z-index: 9999;
-        }
-        .loading-overlay.show {
-            display: flex;
-        }
-        .loading-content {
-            background: white;
-            padding: 30px 50px;
-            border-radius: 12px;
-            text-align: center;
-        }
-    </style>
-</head>
-<body>
-    <div class="container">
-        <div class="config-container">
-            <div class="config-header d-flex justify-content-between align-items-center">
+{% extends "base.html" %}
+{% set active_page = "settings" %}
+{% set hide_nav = is_first_run %}
+
+{% block title %}系统设置 · 飞羽志 WingScribe{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-10 col-xl-9">
+        <div class="ws-card">
+            <div class="ws-card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <div>
-                    <h1><i class="bi bi-gear-fill"></i> 系统配置</h1>
-                    <div class="subtitle">WingScribe 飞羽志 - 设置您的系统参数</div>
+                    <h1 class="h4 mb-1">系统设置</h1>
+                    <div class="small ws-muted">管理照片来源、输出归档、本地/懂鸟识别与服务参数</div>
                 </div>
-                {% if not is_first_run %}
-                <a href="/" class="btn btn-light btn-sm">
-                    <i class="bi bi-arrow-left"></i> 返回画廊
-                </a>
-                {% endif %}
+                <div class="d-flex align-items-center gap-2">
+                    <a id="back-gallery-link" href="/" class="btn btn-sm btn-outline-secondary {% if is_first_run %}d-none{% endif %}">返回图库</a>
+                    <a id="go-culling-link" href="/culling" class="btn btn-sm btn-outline-info {% if is_first_run %}d-none{% endif %}">前往选片</a>
+                </div>
             </div>
 
-            <div class="mode-toggle">
-                <button class="btn active" id="basicModeBtn" onclick="switchMode('basic')">
-                    <i class="bi bi-sliders"></i> 基本配置
-                </button>
-                <button class="btn" id="advancedModeBtn" onclick="switchMode('advanced')">
-                    <i class="bi bi-gear"></i> 高级配置
-                </button>
+            <div class="p-4">
+                <div id="first-run-banner" class="alert alert-info {% if not is_first_run %}d-none{% endif %}" role="status">
+                    欢迎使用 <strong>飞羽志 WingScribe</strong>。请先配置至少一个照片源目录与输出归档目录，保存后即可直接进入图库与选片。
+                </div>
+
+                <div id="config-error-banner" class="alert alert-danger d-none" role="alert"></div>
+
+                <div id="restart-banner" class="alert alert-warning d-none d-flex flex-wrap justify-content-between align-items-center gap-2" role="status">
+                    <div>
+                        <strong>需要重启服务：</strong>您修改了监听地址、端口或数据库路径，重启后生效。
+                    </div>
+                    <button id="restart-now-btn" type="button" class="btn btn-sm btn-warning">立即重启服务</button>
+                </div>
+
+                <ul class="nav nav-pills mb-4" id="settings-mode-tabs" role="tablist">
+                    <li class="nav-item" role="presentation">
+                        <button type="button" class="nav-link active" id="tab-basic-btn">基础设置</button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button type="button" class="nav-link" id="tab-advanced-btn">高级设置</button>
+                    </li>
+                </ul>
+
+                <form id="settings-form" novalidate>
+                    <div id="basic-panel">
+                        <section class="mb-4">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <div>
+                                    <h2 class="h6 mb-0">照片来源目录（支持多个本地或挂载 NAS 目录）</h2>
+                                    <div class="small ws-muted">保存后立即生效，无需重启</div>
+                                </div>
+                                <button id="add-source-btn" type="button" class="btn btn-sm btn-outline-primary">+ 添加照片源</button>
+                            </div>
+                            <div id="sources-list" class="d-flex flex-column gap-3"></div>
+                        </section>
+
+                        <section class="mb-4">
+                            <h2 class="h6 border-bottom pb-2 mb-3">归档输出设置</h2>
+                            <div id="basic-output-fields" class="row g-3"></div>
+                        </section>
+
+                        <section class="mb-2">
+                            <h2 class="h6 border-bottom pb-2 mb-3">识别引擎与模型</h2>
+                            <div id="basic-recognition-fields" class="row g-3"></div>
+                            <div id="dongniao-secrets-panel" class="ws-source-card mt-3 d-none">
+                                <div class="fw-semibold small mb-2">懂鸟 API 密钥配置（加密/独立保存至 <code>config/secrets.yaml</code>）</div>
+                                <div class="row g-3">
+                                    <div class="col-md-6">
+                                        <label class="form-label small" for="dn-url">懂鸟服务 URL</label>
+                                        <input id="dn-url" type="text" class="form-control form-control-sm" placeholder="https://...">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label small" for="dn-key">懂鸟 API Key</label>
+                                        <input id="dn-key" type="password" class="form-control form-control-sm" autocomplete="off" placeholder="输入新密钥（留空保留现有密钥）">
+                                        <div class="d-flex justify-content-between align-items-center mt-1">
+                                            <span id="dn-key-status" class="small ws-muted"></span>
+                                            <label class="form-check form-check-inline small m-0">
+                                                <input id="dn-clear-key" type="checkbox" class="form-check-input">
+                                                <span class="form-check-label">清除已保存密钥</span>
+                                            </label>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
+                    </div>
+
+                    <div id="advanced-panel" class="d-none">
+                        <section class="mb-4">
+                            <h2 class="h6 border-bottom pb-2 mb-3">检测与图像处理</h2>
+                            <div id="advanced-processing-fields" class="row g-3"></div>
+                        </section>
+
+                        <section class="mb-4">
+                            <h2 class="h6 border-bottom pb-2 mb-3">识别候选与地域过滤</h2>
+                            <div id="advanced-recognition-fields" class="row g-3"></div>
+                        </section>
+
+                        <section class="mb-2">
+                            <h2 class="h6 border-bottom pb-2 mb-1">网络服务与数据路径</h2>
+                            <p class="small ws-muted mb-3">注意：修改 <code>web.host</code>、<code>web.port</code> 或 <code>db_path</code> 后需重启服务才能生效。</p>
+                            <div id="advanced-system-fields" class="row g-3"></div>
+                        </section>
+                    </div>
+                </form>
             </div>
 
-            <form id="configForm">
-                <div id="basicConfig" class="config-section"></div>
-                <div id="advancedConfig" class="config-section advanced-section"></div>
-            </form>
-
-            <div class="config-actions">
-                <div></div>
-                <div>
-                    <button class="btn btn-light me-2" onclick="discardChanges()">
-                        <i class="bi bi-x-circle"></i> 放弃更改
-                    </button>
-                    <button class="btn btn-primary" onclick="saveConfig()" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border: none;">
-                        <i class="bi bi-check-circle"></i> 保存配置
-                    </button>
+            <div class="ws-sticky-bar d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div id="save-status-hint" class="small ws-muted">所有路径、模型与识别设置保存后即时生效</div>
+                <div class="d-flex gap-2">
+                    <button id="discard-btn" type="button" class="btn btn-outline-secondary">放弃更改</button>
+                    <button id="save-btn" type="button" class="btn btn-primary">保存配置</button>
                 </div>
             </div>
         </div>
     </div>
+</div>
+{% endblock %}
 
-    <!-- Loading overlay -->
-    <div class="loading-overlay" id="loadingOverlay">
-        <div class="loading-content">
-            <div class="spinner-border text-primary mb-3" style="width: 3rem; height: 3rem;"></div>
-            <h5>保存中...</h5>
-        </div>
-    </div>
-
-    <!-- Toast notification -->
-    <div class="toast-container position-fixed bottom-0 end-0 p-3">
-        <div class="toast" id="notificationToast" role="alert">
-            <div class="toast-header">
-                <i class="bi bi-info-circle me-2"></i>
-                <strong class="me-auto" id="toastTitle">通知</strong>
-                <button type="button" class="btn-close" data-bs-dismiss="toast"></button>
-            </div>
-            <div class="toast-body" id="toastBody"></div>
-        </div>
-    </div>
-
-    <script src="/lib/js/bootstrap.bundle.min.js"></script>
-    <script>
-        let currentConfig = {};
-        let configDefinition = {};
-        let isBasicMode = true;
-
-        // Load configuration on page load
-        document.addEventListener('DOMContentLoaded', async function() {
-            await loadConfig();
-        });
-
-        async function loadConfig() {
-            try {
-                const response = await fetch('/api/config');
-                const data = await response.json();
-
-                if (data.is_first_run) showWelcome();
-                currentConfig = data.config || {};
-                if (data.error) showToast('配置需要修复', data.error, 'danger');
-
-                configDefinition = data.definition || get_default_definition();
-                renderConfig();
-            } catch (error) {
-                console.error('Failed to load config:', error);
-                showToast('加载配置失败', '无法连接到服务器', 'danger');
-            }
-        }
-
-        function get_default_definition() {
-            // Fallback definition in case API fails
-            return {
-                basic: {
-                    paths: [
-                        { key: 'sources[0].path', label: '照片基准目录', description: '照片源目录（必填，使用绝对路径）', type: 'path', required: true },
-                        { key: 'output.root_dir', label: '输出目录', description: '裁切输出目录（必填，使用绝对路径）', type: 'path', required: true }
-                    ],
-                    web: [
-                        { key: 'host', label: '监听地址', description: '0.0.0.0 = 允许局域网访问', type: 'string', default: '0.0.0.0' },
-                        { key: 'port', label: '端口号', description: 'Web 服务访问端口', type: 'int', default: 8000 }
-                    ]
-                },
-                advanced: {
-                    paths: [],
-                    processing: [],
-                    recognition: [],
-                    web: []
-                }
-            };
-        }
-
-        function renderConfig() {
-            const mode = isBasicMode ? 'basic' : 'advanced';
-            const basicContainer = document.getElementById('basicConfig');
-            const advancedContainer = document.getElementById('advancedConfig');
-
-            basicContainer.innerHTML = '';
-            advancedContainer.innerHTML = '';
-
-            // Render basic config
-            renderSection(configDefinition.basic, basicContainer, 'basic');
-
-            // Render advanced config
-            renderSection(configDefinition.advanced, advancedContainer, 'advanced');
-        }
-
-        function renderSection(definition, container, mode) {
-            for (const [sectionName, items] of Object.entries(definition)) {
-                if (items.length === 0) continue;
-
-                const sectionDiv = document.createElement('div');
-                sectionDiv.className = 'config-section-block';
-
-                const sectionTitle = document.createElement('h5');
-                sectionTitle.className = 'section-title';
-                sectionTitle.textContent = get_section_label(sectionName);
-                sectionDiv.appendChild(sectionTitle);
-
-                items.forEach(item => {
-                    const itemDiv = createConfigItem(item, sectionName);
-                    sectionDiv.appendChild(itemDiv);
-                });
-
-                container.appendChild(sectionDiv);
-            }
-        }
-
-        function createConfigItem(item, sectionName) {
-            const div = document.createElement('div');
-            div.className = 'config-item' + (item.required ? ' required' : '');
-
-            const value = get_nested_value(currentConfig, `${sectionName}.${item.key}`) ?? item.default ?? '';
-
-            // Label
-            const label = document.createElement('label');
-            label.className = 'form-label';
-            label.textContent = item.label;
-            div.appendChild(label);
-
-            // Input
-            if (item.type === 'path' || item.type === 'directory' || item.type === 'file') {
-                const inputGroup = document.createElement('div');
-                inputGroup.className = 'path-input-group';
-
-                const input = document.createElement('input');
-                input.type = 'text';
-                input.className = 'form-control';
-                input.value = value;
-                input.dataset.section = sectionName;
-                input.dataset.key = item.key;
-                input.dataset.type = item.type; // 'directory', 'file', or 'path'
-                input.placeholder = item.placeholder || '';
-                input.addEventListener('blur', () => validatePath(input));
-                inputGroup.appendChild(input);
-
-                const browseBtn = document.createElement('button');
-                browseBtn.type = 'button';
-                browseBtn.className = 'btn btn-outline-secondary';
-                browseBtn.textContent = item.type === 'file' ? '选择文件' : '选择文件夹';
-                browseBtn.onclick = () => browsePath(input, browseBtn);
-                inputGroup.appendChild(browseBtn);
-
-                div.appendChild(inputGroup);
-
-                const statusDiv = document.createElement('div');
-                statusDiv.className = 'path-status';
-                statusDiv.id = `status-${sectionName}-${item.key.replace('.', '-')}`;
-                div.appendChild(statusDiv);
-
-                // Validate existing path
-                if (value) setTimeout(() => validatePath(input), 100);
-            } else if (item.type === 'select') {
-                const select = document.createElement('select');
-                select.className = 'form-select';
-                select.dataset.section = sectionName;
-                select.dataset.key = item.key;
-                select.dataset.type = item.type;
-
-                (item.options || []).forEach(opt => {
-                    const option = document.createElement('option');
-                    option.value = opt;
-                    option.textContent = opt;
-                    if (opt === value) option.selected = true;
-                    select.appendChild(option);
-                });
-
-                div.appendChild(select);
-            } else if (item.type === 'bool') {
-                const select = document.createElement('select');
-                select.className = 'form-select';
-                select.dataset.section = sectionName;
-                select.dataset.key = item.key;
-                select.dataset.type = 'bool';
-
-                const yesOption = document.createElement('option');
-                yesOption.value = 'true';
-                yesOption.textContent = '是';
-                const noOption = document.createElement('option');
-                noOption.value = 'false';
-                noOption.textContent = '否';
-
-                if (value === true || value === 'true') yesOption.selected = true;
-                else noOption.selected = true;
-
-                select.appendChild(yesOption);
-                select.appendChild(noOption);
-                div.appendChild(select);
-            } else {
-                const input = document.createElement('input');
-                input.type = item.type === 'int' ? 'number' : item.type === 'float' ? 'number' : 'text';
-                input.className = 'form-control';
-                input.value = value;
-                input.dataset.section = sectionName;
-                input.dataset.key = item.key;
-                input.dataset.type = item.type || 'string';
-
-                if (item.min !== undefined) input.min = item.min;
-                if (item.max !== undefined) input.max = item.max;
-                if (item.step !== undefined) input.step = item.step;
-
-                div.appendChild(input);
-            }
-
-            // Description
-            if (item.description) {
-                const desc = document.createElement('div');
-                desc.className = 'description';
-                desc.textContent = item.description;
-                div.appendChild(desc);
-            }
-
-            return div;
-        }
-
-        function get_nested_value(obj, path) {
-            const keys = path.split('.');
-            let value = obj;
-            for (const key of keys) {
-                if (value && typeof value === 'object') {
-                    // Handle array index in path like "sources[0].path"
-                    const arrayMatch = key.match(/^(\w+)\[(\d+)\]$/);
-                    if (arrayMatch) {
-                        // For "sources[0]", convert to array index
-                        const arrayKey = arrayMatch[1];
-                        const index = parseInt(arrayMatch[2], 10);
-                        value = value[arrayKey]?.[index];
-                    } else if (Array.isArray(value)) {
-                        // For numeric string index like "0" on an array
-                        const index = parseInt(key, 10);
-                        value = value[index];
-                    } else {
-                        value = value[key];
-                    }
-                } else {
-                    return undefined;
-                }
-            }
-            return value;
-        }
-
-        function get_section_label(sectionName) {
-            const labels = {
-                paths: '路径配置',
-                processing: '处理参数',
-                recognition: '识别设置',
-                web: 'Web 服务'
-            };
-            return labels[sectionName] || sectionName;
-        }
-
-        function switchMode(mode) {
-            isBasicMode = mode === 'basic';
-            document.getElementById('basicModeBtn').classList.toggle('active', isBasicMode);
-            document.getElementById('advancedModeBtn').classList.toggle('active', !isBasicMode);
-            document.getElementById('advancedConfig').classList.toggle('show', !isBasicMode);
-            renderConfig();
-        }
-
-        async function validatePath(input) {
-            const path = input.value;
-            if (!path) return;
-
-            const pathType = input.dataset.type || 'directory';
-            const statusDiv = document.getElementById(`status-${input.dataset.section}-${input.dataset.key.replace('.', '-')}`);
-            statusDiv.textContent = '验证中...';
-
-            try {
-                const response = await fetch(`/api/config/validate?path=${encodeURIComponent(path)}&path_type=${pathType}`);
-                const data = await response.json();
-
-                if (pathType === 'file') {
-                    // Validation for file paths
-                    if (data.exists && data.is_file) {
-                        statusDiv.textContent = data.can_read ? '✓ 文件可读取' : '⚠ 文件不可读';
-                        statusDiv.className = 'path-status ' + (data.can_read ? 'valid' : 'invalid');
-                    } else if (data.exists && data.is_directory) {
-                        statusDiv.textContent = '⚠ 路径是目录，不是文件';
-                        statusDiv.className = 'path-status invalid';
-                    } else {
-                        statusDiv.textContent = '⚠ 文件不存在（保存时将创建）';
-                        statusDiv.className = 'path-status invalid';
-                    }
-                } else {
-                    // Validation for directory paths (default)
-                    if (data.exists && data.is_directory) {
-                        statusDiv.textContent = data.can_write ? '✓ 目录可访问' : '⚠ 目录只读';
-                        statusDiv.className = 'path-status ' + (data.can_write ? 'valid' : 'invalid');
-                    } else if (data.exists) {
-                        statusDiv.textContent = '⚠ 路径是文件，不是目录';
-                        statusDiv.className = 'path-status invalid';
-                    } else {
-                        statusDiv.textContent = '⚠ 目录不存在（保存时将创建）';
-                        statusDiv.className = 'path-status invalid';
-                    }
-                }
-            } catch (error) {
-                statusDiv.textContent = '';
-            }
-        }
-
-        async function browsePath(input, button) {
-            const isFile = input.dataset.type === 'file';
-            const label = button.textContent;
-            button.disabled = true;
-            button.textContent = '等待选择…';
-            try {
-                const params = new URLSearchParams({
-                    title: isFile ? '选择文件' : '选择文件夹',
-                    initial_path: input.value || ''
-                });
-                if (isFile) params.set('file_types', 'csv|json|xlsx|xls|db|sqlite');
-                const endpoint = isFile ? 'browse_file' : 'browse_folder';
-                const response = await fetch(`/api/config/${endpoint}?${params}`, { method: 'POST' });
-                if (!response.ok) throw new Error('路径选择服务暂不可用');
-                const data = await response.json();
-                if (data.error) throw new Error(data.error);
-                if (data.path) {
-                    input.value = data.path;
-                    validatePath(input);
-                }
-            } catch (error) {
-                alert(`无法选择路径：${error.message}。也可以在输入框中直接填写路径。`);
-            } finally {
-                button.disabled = false;
-                button.textContent = label;
-            }
-        }
-
-        async function saveConfig() {
-            const configs = [];
-            const inputs = document.querySelectorAll('#configForm input, #configForm select');
-
-            for (const input of inputs) {
-                const section = input.dataset.section;
-                const key = input.dataset.key;
-                const type = input.dataset.type;
-
-                if (!section || !key) continue;
-
-                configs.push({
-                    section: section,
-                    key: key,
-                    value: input.value,
-                    type: type
-                });
-            }
-
-            showLoading(true);
-
-            try {
-                const response = await fetch('/api/config/save', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ configs, restart: true })
-                });
-
-                const data = await response.json();
-
-                showLoading(false);
-
-                if (data.status === 'saved') {
-                    showToast('保存成功', '配置已保存', 'success');
-
-                    // Always ask whether to restart
-                    setTimeout(async () => {
-                        if (data.db_path_changed || confirm('配置已保存。是否立即重启服务使更改生效？')) {
-                            try {
-                                const restartResp = await fetch('/api/config/restart', { method: 'POST' });
-                                const restartData = await restartResp.json();
-                                if (restartData.status === 'restarting') {
-                                    showToast('正在重启', '服务正在重启，请稍候...', 'info');
-                                    // Wait for server to restart, then reload
-                                    setTimeout(() => {
-                                        window.location.href = '/';
-                                    }, 3000);
-                                } else {
-                                    showToast('重启失败', restartData.error || '未知错误', 'danger');
-                                }
-                            } catch (e) {
-                                console.error('Restart error:', e);
-                                // Fallback: just reload
-                                window.location.href = '/';
-                            }
-                        }
-                    }, 500);
-                } else {
-                    showToast('保存失败', data.error || '未知错误', 'danger');
-                }
-            } catch (error) {
-                showLoading(false);
-                showToast('保存失败', error.message, 'danger');
-            }
-        }
-
-        function discardChanges() {
-            if (confirm('确定要放弃所有更改吗？')) {
-                loadConfig();
-            }
-        }
-
-        function showLoading(show) {
-            document.getElementById('loadingOverlay').classList.toggle('show', show);
-        }
-
-        function showToast(title, message, type = 'info') {
-            const toast = document.getElementById('notificationToast');
-            const toastTitle = document.getElementById('toastTitle');
-            const toastBody = document.getElementById('toastBody');
-
-            toastTitle.textContent = title;
-            toastBody.textContent = message;
-            toast.className = `toast bg-${type} text-white`;
-
-            const bsToast = new bootstrap.Toast(toast);
-            bsToast.show();
-        }
-
-        function showWelcome() {
-            // Show first-run welcome message
-            const header = document.querySelector('.config-header .subtitle');
-            header.innerHTML = '欢迎使用 WingScribe！请完成基本配置以开始使用。';
-        }
-    </script>
-</body>
-</html>
+{% block extra_scripts %}
+<script src="/lib/js/settings.js"></script>
+{% endblock %}

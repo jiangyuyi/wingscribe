@@ -34,7 +34,7 @@ def test_save_config_writes_nested_values_and_type_converts(web_app, tmp_path, m
 
     response = asyncio.run(web_app.save_config(request))
 
-    assert response == {"status": "saved"}
+    assert response == {"status": "saved", "hot_reloaded": True}
 
     saved_config = yaml.safe_load((tmp_path / "config" / "settings.yaml").read_text(encoding="utf-8"))
     assert saved_config["paths"]["sources"][0]["path"] == "D:/photos"
@@ -119,3 +119,161 @@ def test_path_probe_preserves_existing_named_file(tmp_path):
     sentinel.write_text("keep", encoding="utf-8")
     assert validate_config_path(str(tmp_path))["can_write"]
     assert sentinel.read_text(encoding="utf-8") == "keep"
+
+
+def test_first_run_save_hot_reloads_and_unlocks_stats_without_restart(tmp_path):
+    from fastapi.testclient import TestClient
+    from src.web.app import create_app
+
+    src_a = tmp_path / "src_a"
+    src_b = tmp_path / "src_b"
+    out_dir = tmp_path / "output"
+    src_a.mkdir()
+    src_b.mkdir()
+    out_dir.mkdir()
+
+    app = create_app(tmp_path)
+    with TestClient(app) as client:
+        # Unconfigured GET /admin redirects to /settings
+        redir = client.get("/admin", follow_redirects=False)
+        assert redir.status_code == 302
+        assert redir.headers["location"] == "/settings"
+
+        resp = client.post(
+            "/api/config/save",
+            json={
+                "configs": [
+                    {"section": "paths", "key": "output.root_dir", "value": str(out_dir), "type": "string"},
+                    {"section": "recognition", "key": "local.model_type", "value": "bioclip-2", "type": "string"},
+                ],
+                "sources": [
+                    {"path": str(src_a), "enabled": True, "recursive": True, "structure_pattern": ""},
+                    {"path": str(src_b), "enabled": True, "recursive": False, "structure_pattern": "(?P<date>\\d{8})"},
+                ],
+                "restart": False,
+            },
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data == {"status": "saved", "hot_reloaded": True}
+        assert len(app.state.runtime.source_dirs) == 2
+        assert app.state.runtime.task_manager._config_snapshot["paths"]["sources"][1]["recursive"] is False
+
+        # Stats immediately available after hot-reload without restarting server
+        stats_resp = client.get("/api/stats")
+        assert stats_resp.status_code == 200
+        assert stats_resp.json() == {"total_photos": 0, "total_species": 0}
+
+
+def test_web_port_change_requires_restart(tmp_path):
+    from fastapi.testclient import TestClient
+    from src.web.app import create_app
+
+    src = tmp_path / "src"
+    out = tmp_path / "out"
+    src.mkdir()
+    out.mkdir()
+    cfg_dir = tmp_path / "config"
+    cfg_dir.mkdir()
+    (cfg_dir / "settings.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "paths": {"sources": [{"path": str(src)}], "output": {"root_dir": str(out)}},
+                "web": {"host": "127.0.0.1", "port": 8000},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    app = create_app(tmp_path)
+    with TestClient(app) as client:
+        resp = client.post(
+            "/api/config/save",
+            json={
+                "configs": [{"section": "web", "key": "port", "value": "8099", "type": "int"}],
+                "restart": False,
+            },
+        )
+        assert resp.status_code == 200
+        assert resp.json() == {"status": "saved", "restart_required": True, "web_bind_changed": True}
+
+
+def test_secrets_saved_separately_and_masked_on_get_config(tmp_path):
+    from fastapi.testclient import TestClient
+    from src.web.app import create_app
+
+    src = tmp_path / "src"
+    out = tmp_path / "out"
+    src.mkdir()
+    out.mkdir()
+
+    app = create_app(tmp_path)
+    with TestClient(app) as client:
+        save_resp = client.post(
+            "/api/config/save",
+            json={
+                "configs": [
+                    {"section": "paths", "key": "output.root_dir", "value": str(out), "type": "string"},
+                    {"section": "recognition", "key": "mode", "value": "dongniao", "type": "string"},
+                ],
+                "sources": [{"path": str(src), "enabled": True, "recursive": True}],
+                "secrets": {"dongniao": {"url": "https://dn.example/api", "key": "super-secret-9876", "clear_key": False}},
+            },
+        )
+        assert save_resp.status_code == 200
+
+        settings_text = (tmp_path / "config" / "settings.yaml").read_text(encoding="utf-8")
+        assert "super-secret-9876" not in settings_text
+        secrets_saved = yaml.safe_load((tmp_path / "config" / "secrets.yaml").read_text(encoding="utf-8"))
+        assert secrets_saved["recognition"]["dongniao"]["key"] == "super-secret-9876"
+
+        # GET /api/config must return masked key, never plaintext
+        cfg_resp = client.get("/api/config").json()
+        assert "super-secret-9876" not in str(cfg_resp)
+        assert cfg_resp["secrets_meta"]["dongniao"] == {
+            "url": "https://dn.example/api",
+            "has_key": True,
+            "key_masked": "****9876",
+        }
+
+        # Saving again with blank key preserves existing key
+        client.post(
+            "/api/config/save",
+            json={
+                "configs": [{"section": "paths", "key": "output.root_dir", "value": str(out), "type": "string"}],
+                "sources": [{"path": str(src), "enabled": True, "recursive": True}],
+                "secrets": {"dongniao": {"url": "https://dn.example/v2", "key": "", "clear_key": False}},
+            },
+        )
+        secrets_after = yaml.safe_load((tmp_path / "config" / "secrets.yaml").read_text(encoding="utf-8"))
+        assert secrets_after["recognition"]["dongniao"]["key"] == "super-secret-9876"
+        assert secrets_after["recognition"]["dongniao"]["url"] == "https://dn.example/v2"
+
+
+def test_admin_and_settings_pages_render_offline_studio_ui(tmp_path):
+    from fastapi.testclient import TestClient
+    from src.web.app import create_app
+
+    src = tmp_path / "src"
+    out = tmp_path / "out"
+    src.mkdir()
+    out.mkdir()
+
+    app = create_app(
+        tmp_path,
+        config_override={
+            "paths": {"sources": [{"path": str(src)}], "output": {"root_dir": str(out)}, "db_path": str(tmp_path / "db.sqlite")}
+        },
+    )
+    with TestClient(app) as client:
+        admin_page = client.get("/admin")
+        assert admin_page.status_code == 200
+        assert "cdn.bootcdn.net" not in admin_page.text
+        assert 'id="task-state"' in admin_page.text
+        assert 'id="stop-btn"' in admin_page.text
+        assert 'id="rebuild-stats-btn"' in admin_page.text
+
+        settings_page = client.get("/settings")
+        assert settings_page.status_code == 200
+        assert "cdn.bootcdn.net" not in settings_page.text
+        assert 'id="sources-list"' in settings_page.text

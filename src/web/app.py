@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 from fastapi import FastAPI, Request, HTTPException, WebSocket
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
@@ -65,7 +65,9 @@ class ConfigItem(BaseModel):
     type: str = "string"
 
 class SaveConfigRequest(BaseModel):
-    configs: List[ConfigItem]
+    configs: List[ConfigItem] = []
+    sources: Optional[List[dict]] = None
+    secrets: Optional[dict] = None
     restart: bool = False
 
 class LocationPreviewRequest(BaseModel):
@@ -138,8 +140,48 @@ class WebRuntime:
         path = request.url.path
         setup_route = path in ("/", "/settings") or path.startswith(("/api/config", "/lib/"))
         if not self.is_paths_configured() and not setup_route:
+            if request.method == "GET" and path in ("/admin", "/culling"):
+                return RedirectResponse(url="/settings", status_code=302)
             return JSONResponse(status_code=409, content={"error": "请先修复并保存配置，然后重启服务。"})
         return await call_next(request)
+
+
+    def reload_runtime_config(self) -> bool:
+        """Reload settings & secrets into this runtime without restarting the server."""
+        errors = []
+        try:
+            settings = load_config(
+                str(self.BASE_DIR / "config/settings.yaml"),
+                str(self.BASE_DIR / "config/secrets.yaml"),
+            )
+            config = with_defaults(settings)
+        except (OSError, ValueError, yaml.YAMLError):
+            self.startup_errors = ["配置无法读取或格式错误，请检查 settings.yaml 和 secrets.yaml"]
+            return False
+
+        _, path_errors = validate_paths_config(config)
+        errors.extend(path_errors)
+        self.startup_errors = errors
+        self.config = config
+        self.source_dirs = [
+            Path(src["path"])
+            for src in self.config["paths"]["sources"]
+            if src.get("path") and src.get("enabled", True)
+        ]
+        self.source_dir = self.source_dirs[0] if self.source_dirs else ""
+        self.output_root = self.config["paths"]["output"].get("root_dir", "")
+        self.processed_dir = Path(self.output_root) if self.output_root else None
+        self.db_path = Path(self.config["paths"].get("db_path") or "data/db/wingscribe.db")
+        if not self.db_path.is_absolute():
+            self.db_path = self.BASE_DIR / self.db_path
+
+        task_config = deepcopy(self.config)
+        task_config["paths"]["db_path"] = str(self.db_path)
+        self.task_manager.update_config(task_config)
+
+        if self.is_paths_configured() and not self.db_path.exists():
+            self.init_app_db()
+        return self.is_paths_configured()
 
 
     def is_absolute_path(self, p: str) -> bool:
@@ -646,12 +688,20 @@ class WebRuntime:
 
     async def settings_page(self, request: Request):
         """Configuration page"""
-        return self.templates.TemplateResponse(request=request, name="settings.html", context={"request": request})
+        return self.templates.TemplateResponse(
+            request=request,
+            name="settings.html",
+            context={"request": request, "is_first_run": self.is_first_run()},
+        )
 
 
     async def get_config(self):
         """Get current configuration"""
-        result = config_service.get_config(self.BASE_DIR, self.get_config_definition)
+        result = await asyncio.to_thread(
+            config_service.get_config,
+            self.BASE_DIR,
+            self.get_config_definition,
+        )
         if self.startup_errors and not result.get("is_first_run"):
             result.setdefault("error", "启动配置无效；请检查设置和 secrets.yaml，保存后重启服务。")
         return result
@@ -663,12 +713,21 @@ class WebRuntime:
             raise HTTPException(status_code=400, detail="locations must contain between 1 and 100 items")
         if any(not location.strip() or len(location) > 500 for location in req.locations):
             raise HTTPException(status_code=400, detail="each location must contain 1 to 500 characters")
-        return location_service.preview_locations(self.BASE_DIR, req.locations)
+        return await asyncio.to_thread(location_service.preview_locations, self.BASE_DIR, req.locations)
 
 
     async def save_config(self, req: SaveConfigRequest):
-        """Save configuration to file"""
-        return config_service.save_config(req, self.BASE_DIR, self.set_nested_value)
+        """Save configuration to file and hot-reload when safe."""
+        result = await asyncio.to_thread(
+            config_service.save_config,
+            req,
+            self.BASE_DIR,
+            self.set_nested_value,
+        )
+        if result.get("status") == "saved" and not result.get("restart_required"):
+            await asyncio.to_thread(self.reload_runtime_config)
+            result["hot_reloaded"] = True
+        return result
 
 
     async def restart_server(self):
@@ -684,13 +743,8 @@ class WebRuntime:
 
 
     async def validate_config_path(self, path: str, path_type: str = "directory"):
-        """Validate if a path exists and is accessible
-
-        Args:
-            path: The path to validate
-            path_type: Expected type - "directory" or "file"
-        """
-        return config_service.validate_config_path(path, path_type)
+        """Validate if a path exists and is accessible"""
+        return await asyncio.to_thread(config_service.validate_config_path, path, path_type)
 
 
     def open_folder_dialog(self, title: str, initial_dir: str = "") -> str:
@@ -710,7 +764,7 @@ class WebRuntime:
             return {"error": str(e), "path": None}
 
 
-    async def browse_file_api(self, title: str = "选择文件", initial_path: str = "", file_types: str = "xlsx|xls"):
+    async def browse_file_api(self, title: str = "选择文件", initial_path: str = "", file_types: str = "csv|db|pt"):
         """API endpoint to open file selection dialog"""
         try:
             file_path = await asyncio.to_thread(self.open_file_dialog, title, initial_path, file_types)

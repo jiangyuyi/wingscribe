@@ -118,18 +118,102 @@ class CullingWeb:
     def status(self):
         with self.lock:
             current = dict(self.current)
+        latest_by_root = {}
+        for snap in self._read(
+            "SELECT id, report_json FROM culling_snapshots WHERE run_key NOT LIKE 'culling:%' ORDER BY created_at DESC, id DESC"
+        ):
+            try:
+                root_id = json.loads(snap['report_json']).get('revision', {}).get('root_snapshot_id')
+            except (ValueError, TypeError, AttributeError):
+                root_id = None
+            if root_id and root_id not in latest_by_root:
+                latest_by_root[root_id] = snap['id']
         jobs = []
         for row in self._read('SELECT * FROM processing_jobs ORDER BY created_at DESC,id DESC'):
-            if json.loads(row['parameters_json']).get('kind') != 'culling':
+            params = json.loads(row['parameters_json'])
+            if params.get('kind') != 'culling':
                 continue
             states = self._read('SELECT status,count(*) AS count FROM job_items WHERE job_id=? GROUP BY status',(row['id'],))
             snapshots = self._read('SELECT id FROM culling_snapshots WHERE run_key=?',('culling:'+row['id'],))
-            jobs.append(dict(id=row['id'],status=row['status'],error=row['error'],created_at=row['created_at'],
-                             counts={s['status']:s['count'] for s in states},
-                             snapshot_id=snapshots[0]['id'] if snapshots else None))
+            sid = snapshots[0]['id'] if snapshots else None
+            jobs.append(dict(
+                id=row['id'],
+                status=row['status'],
+                error=row['error'],
+                created_at=row['created_at'],
+                counts={s['status']: s['count'] for s in states},
+                snapshot_id=sid,
+                latest_snapshot_id=latest_by_root.get(sid, sid) if sid else None,
+                directory=params.get('root', ''),
+            ))
             if len(jobs)==30:
                 break
         return dict(current=current,jobs=jobs)
+
+    def build_archive_items(self, sid: str) -> list[dict]:
+        """Resolve kept photos from a snapshot with precomputed boxes for pipeline archiving."""
+        snapshot = self.snapshot(sid)
+        roots = self.sources()
+        report_items = snapshot['report']['items']
+        decisions = snapshot['decisions']
+        ordered_keys = []
+        for group in snapshot['report']['groups']:
+            ordered_keys.extend(group['version_ids'])
+        for key in report_items:
+            if key not in ordered_keys:
+                ordered_keys.append(key)
+
+        kept_entries = []
+        for key in ordered_keys:
+            vid = snapshot['version_map'][key]
+            decision = decisions.get(vid)
+            if decision and decision.get('decision') == 'keep':
+                kept_entries.append((key, vid, report_items[key]))
+
+        if not kept_entries:
+            raise ValueError('当前分析结果中还没有标记为“保留”的照片，请先标记保留后再归档。')
+
+        version_ids = [vid for _, vid, _ in kept_entries]
+        placeholders = ','.join('?' for _ in version_ids)
+        rows = self._read(
+            f'''SELECT v.id AS version_id, a.relative_path, s.root_path
+                FROM asset_versions v
+                JOIN assets a ON a.id = v.asset_id
+                JOIN asset_sources s ON s.id = a.source_id
+                WHERE v.id IN ({placeholders})''',
+            tuple(version_ids),
+        )
+        by_version = {row['version_id']: row for row in rows}
+
+        archive_items = []
+        for _key, vid, item in kept_entries:
+            row = by_version.get(vid)
+            if row is None:
+                raise LookupError(f"找不到保留照片的路径记录：{item['filename']}")
+            root = Path(row['root_path']).resolve()
+            path = (root / row['relative_path']).resolve()
+            if not path.is_relative_to(root) or not any(path.is_relative_to(r) for r in roots):
+                raise ValueError('保留照片已不在启用的来源范围内')
+            if not path.is_file():
+                raise ValueError(f"保留照片不可用或已移走：{item['filename']}")
+
+            boxes = item.get('boxes') or []
+            override = item.get('subject_override')
+            if override is not None and 0 <= override < len(boxes):
+                selected_boxes = [boxes[override]]
+            elif boxes:
+                selected_boxes = list(boxes)
+            else:
+                selected_boxes = None
+
+            archive_items.append({
+                'version_id': vid,
+                'filename': item['filename'],
+                'source_root': str(root),
+                'file_path': str(path),
+                'precomputed_boxes': selected_boxes,
+            })
+        return archive_items
 
     def snapshot(self, sid):
         if not self._read('SELECT id FROM culling_snapshots WHERE id=?', (sid,)):

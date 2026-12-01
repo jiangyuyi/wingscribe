@@ -73,7 +73,7 @@ def invoke(fn,*args,**kwargs):
 @router.get('/culling')
 def page(request:Request):
     runtime=request.app.state.runtime
-    return runtime.templates.TemplateResponse(request=request,name='culling.html',context={})
+    return runtime.templates.TemplateResponse(request=request,name='culling.html',context={'request':request,'active_page':'culling'})
 
 
 @router.get('/api/culling/status')
@@ -200,3 +200,22 @@ def restore_preview(oid: str, request: Request):
 def restore_execute(oid: str, body: RestoreExecute, request: Request):
     executor = quarantine_executor(request)
     return invoke(executor.restore, oid, body.preview_hash)
+
+
+@router.post('/api/culling/snapshots/{sid}/archive')
+def archive_kept(sid: str, request: Request):
+    culling = request.app.state.culling
+    runtime = request.app.state.runtime
+    if culling.current.get('running'):
+        raise HTTPException(409, '选片分析正在运行，请完成或停止后再归档')
+    if runtime.task_manager.is_running:
+        raise HTTPException(409, '归档任务正在运行，请等待完成或先停止')
+    items = invoke(culling.build_archive_items, sid)
+    if not runtime.task_manager.start_pipeline_from_culling(items, snapshot_id=sid):
+        raise HTTPException(409, '归档任务正在运行，请稍后重试')
+    return {
+        'status': 'started',
+        'count': len(items),
+        'snapshot_id': sid,
+        'task_id': runtime.task_manager.snapshot().get('task_id'),
+    }

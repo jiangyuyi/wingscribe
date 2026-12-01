@@ -128,6 +128,13 @@
             if (idx > 0) rangeCell.appendChild(el('br'));
             rangeCell.appendChild(el('span', { className: 'text-info' }, p));
           });
+        } else if (rangeStart.startsWith('Culling:')) {
+          rangeCell.append(
+            el('span', { className: 'badge bg-info text-dark me-1' }, '选片归档'),
+            el('span', null, rangeStart.replace('Culling:', '').trim()),
+            row.range_end ? el('br') : null,
+            row.range_end ? el('small', { className: 'ws-muted' }, String(row.range_end)) : null
+          );
         } else {
           rangeCell.append(rangeStart || '全部', el('br'), el('span', { className: 'ws-muted' }, '↓'), el('br'), String(row.range_end || ''));
         }

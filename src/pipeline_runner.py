@@ -610,19 +610,52 @@ class WingScribePipeline:
             "quality_details_json": json.dumps(quality, ensure_ascii=False, sort_keys=True),
         }
 
-    def process_image(self, provider, entry, meta):
+    def process_image(
+        self,
+        provider,
+        entry,
+        meta,
+        *,
+        precomputed_detections=None,
+        skip_quality_reject: bool = False,
+        skip_culling_rejected: bool = True,
+        boxes_exif_oriented: bool = False,
+    ):
         if getattr(self, 'catalogue', None) is not None:
+            kwargs = dict(
+                precomputed_detections=precomputed_detections,
+                skip_quality_reject=skip_quality_reject,
+                skip_culling_rejected=skip_culling_rejected,
+                boxes_exif_oriented=boxes_exif_oriented,
+            )
             if getattr(self, '_job_session', None) is None:
                 with pipeline_job(self, {'mode': 'image', 'path': entry.path}):
-                    return observe_image(self, provider, entry, meta)
+                    return observe_image(self, provider, entry, meta, **kwargs)
             try:
-                return observe_image(self, provider, entry, meta)
+                return observe_image(self, provider, entry, meta, **kwargs)
             finally:
                 self.processed_count += 1
                 self._emit_progress()
-        return self._process_image(provider, entry, meta)
+        return self._process_image(
+            provider,
+            entry,
+            meta,
+            precomputed_detections=precomputed_detections,
+            skip_quality_reject=skip_quality_reject,
+            boxes_exif_oriented=boxes_exif_oriented,
+        )
 
-    def _process_image(self, provider, entry, meta, observation=None):
+    def _process_image(
+        self,
+        provider,
+        entry,
+        meta,
+        observation=None,
+        *,
+        precomputed_detections=None,
+        skip_quality_reject: bool = False,
+        boxes_exif_oriented: bool = False,
+    ):
         # 1. Deduplication
         size = Path(provider.get_local_path(entry.path)).stat().st_size if observation is not None else entry.size
         file_hash = self._calculate_file_hash(provider, entry.path, size)
@@ -641,13 +674,15 @@ class WingScribePipeline:
         if not local_source_path:
             raise RuntimeError('Source has no readable local path')
 
-        # 2. Detect (Thread-safe if YOLO is)
-        # Note: YOLO instantiation might need lock if not thread-safe, but predict is usually ok
-        try:
-            detections = self.detector.detect(local_source_path)
-        except Exception as e:
-            logging.error(f"Detection failed for {entry.name}: {e}")
-            raise
+        # 2. Detect (Thread-safe if YOLO is) — reuse culling boxes when supplied.
+        if precomputed_detections is not None:
+            detections = [(list(box), float(score)) for box, score in precomputed_detections]
+        else:
+            try:
+                detections = self.detector.detect(local_source_path)
+            except Exception as e:
+                logging.error(f"Detection failed for {entry.name}: {e}")
+                raise
             
         if not detections:
             if observation is not None:
@@ -666,8 +701,10 @@ class WingScribePipeline:
         # 4. Crop & recognize as an image-local batch.
         img_width, img_height = 0, 0
         try:
-            from PIL import Image
+            from PIL import Image, ImageOps
             with Image.open(local_source_path) as tmp_img:
+                if boxes_exif_oriented:
+                    tmp_img = ImageOps.exif_transpose(tmp_img)
                 img_width, img_height = tmp_img.size
         except: pass
 
@@ -683,22 +720,27 @@ class WingScribePipeline:
                     observation['detections'].append(recorded)
                 temp_crop_path = Path(image_temp_dir) / f"detection_{i}.jpg"
 
+                crop_kwargs = {
+                    'target_size': self.config['processing']['target_size'],
+                    'padding': self.config['processing']['crop_padding'],
+                }
+                if boxes_exif_oriented:
+                    crop_kwargs['exif_transpose'] = True
                 success = ImageProcessor.crop_and_resize(
-                    local_source_path, box, str(temp_crop_path),
-                    target_size=self.config['processing']['target_size'],
-                    padding=self.config['processing']['crop_padding']
+                    local_source_path, box, str(temp_crop_path), **crop_kwargs
                 )
 
                 if not success:
                     raise RuntimeError(f'Crop failed for detection {i}: {entry.name}')
                 if success:
-                    # 5. Quality evaluation. The default mode preserves the legacy blur filter.
+                    # 5. Quality evaluation. User-kept culling items bypass blur rejection.
                     should_process, quality_result = self._evaluate_crop_quality(
                         str(temp_crop_path),
                         detection_score=score,
                         box=box,
                         image_width=img_width,
                         image_height=img_height,
+                        skip_reject=skip_quality_reject,
                     )
                     if not should_process:
                         recorded['result']['status'] = 'quality_filtered'
@@ -741,6 +783,7 @@ class WingScribePipeline:
         box,
         image_width: int,
         image_height: int,
+        skip_reject: bool = False,
     ) -> tuple[bool, QualityResult | None]:
         processing_config = self.config.get('processing', {})
         quality_mode = processing_config.get('quality_mode', 'legacy_reject')
@@ -775,7 +818,7 @@ class WingScribePipeline:
             )
             return True, result
 
-        if result.laplacian_variance < blur_threshold:
+        if result.laplacian_variance < blur_threshold and not skip_reject:
             logging.info(
                 "[Quality] blur_score=%.1f < %s SKIP - %s",
                 result.laplacian_variance,
@@ -1006,6 +1049,127 @@ class WingScribePipeline:
     def run_by_folders(self, folder_paths: list, recursive: bool = True):
         with pipeline_job(self, {'mode': 'folders', 'paths': list(folder_paths), 'recursive': recursive}):
             return self._run_folders(folder_paths, recursive)
+
+    def run_from_culling(self, items: list[dict], snapshot_id: str | None = None):
+        with pipeline_job(self, {'mode': 'culling', 'snapshot_id': snapshot_id, 'count': len(items)}):
+            return self._run_from_culling(items, snapshot_id=snapshot_id)
+
+    def _run_from_culling(self, items: list[dict], snapshot_id: str | None = None):
+        t_start = time.time()
+        start_time_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        processed_count = 0
+        failures = []
+        stop_requested = False
+
+        if self.existing_hashes is None:
+            logging.info("Loading existing hashes from database...")
+            self.existing_hashes = self.db.get_all_hashes()
+            logging.info(f"Loaded {len(self.existing_hashes)} existing hashes from database")
+
+        configured_sources = [
+            s for s in self.config.get('paths', {}).get('sources', [])
+            if s.get('enabled', True) and s.get('path')
+        ]
+        providers_by_root = {}
+        parsers_by_root = {}
+
+        class _EntryAdapter:
+            def __init__(self, file_path: Path):
+                self.path = str(file_path)
+                self.name = file_path.name
+                self.size = 0
+
+        self.total_files = len(items)
+        self._emit_progress()
+
+        with ThreadPoolExecutor(
+            max_workers=1,
+            thread_name_prefix=getattr(self, "worker_thread_prefix", "wingscribe-photo"),
+        ) as executor:
+            futures = []
+            for item in items:
+                if self._should_stop():
+                    stop_requested = True
+                    logging.info("Stop requested during culling archive submission")
+                    break
+
+                source_root = str(Path(item['source_root']).resolve())
+                file_path = Path(item['file_path']).resolve()
+                if source_root not in providers_by_root:
+                    provider = LocalProvider(base_dir=source_root)
+                    provider.strict = True
+                    providers_by_root[source_root] = provider
+                    structure_pattern = None
+                    for src in configured_sources:
+                        try:
+                            if str(Path(src['path']).resolve()) == source_root or is_within_directory(source_root, src['path']):
+                                structure_pattern = src.get('structure_pattern')
+                                break
+                        except OSError:
+                            continue
+                    parsers_by_root[source_root] = PathParser(Path(source_root), structure_pattern)
+
+                provider = providers_by_root[source_root]
+                parser = parsers_by_root[source_root]
+                meta = parser.parse(str(file_path))
+                entry_obj = _EntryAdapter(file_path)
+
+                raw_boxes = item.get('precomputed_boxes')
+                detections = (
+                    [(list(map(float, box)), 1.0) for box in raw_boxes]
+                    if raw_boxes
+                    else None
+                )
+
+                processed_count += 1
+                futures.append(
+                    executor.submit(
+                        self.process_image,
+                        provider,
+                        entry_obj,
+                        meta,
+                        precomputed_detections=detections,
+                        skip_quality_reject=True,
+                        skip_culling_rejected=False,
+                        boxes_exif_oriented=detections is not None,
+                    )
+                )
+
+                if len(futures) >= 4:
+                    done, not_done = wait(futures, return_when=FIRST_COMPLETED)
+                    for future in done:
+                        try:
+                            future.result()
+                        except Exception as exc:
+                            failures.append(str(exc))
+                    futures = list(not_done)
+
+            if futures:
+                wait(futures)
+                for future in futures:
+                    try:
+                        future.result()
+                    except Exception as exc:
+                        failures.append(str(exc))
+
+        stop_requested = stop_requested or self._should_stop()
+        duration = time.time() - t_start
+        end_time_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        self.db.add_scan_history({
+            'start_time': start_time_str,
+            'end_time': end_time_str,
+            'range_start': f"Culling: {len(items)} kept",
+            'range_end': f"Snapshot: {snapshot_id[:8]}" if snapshot_id else "Culling",
+            'processed_count': processed_count,
+            'duration_seconds': round(duration, 2),
+            'status': 'Failed' if failures else ('Stopped' if stop_requested else 'Completed'),
+        })
+        if failures:
+            raise RuntimeError(f"{len(failures)} photo task(s) failed; first error: {failures[0]}")
+        if stop_requested:
+            logging.info(f"Culling archive stopped by request. Processed: {processed_count}. Duration: {duration:.2f}s")
+        else:
+            logging.info(f"Culling archive completed. Processed: {processed_count}. Duration: {duration:.2f}s")
 
     def _run_folders(self, folder_paths, recursive=True):
         """

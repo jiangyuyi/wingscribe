@@ -1,21 +1,299 @@
-<!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>WingScribe · 选片</title><link href="/lib/css/bootstrap.min.css" rel="stylesheet">
-<style>body{background:#f5f6f8;color:#17212b}.panel{background:white;border-radius:12px;padding:20px;margin:18px 0}.photos{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}.photo{border:1px solid #ddd;border-radius:8px;padding:12px}.photo img{width:100%;max-height:240px;object-fit:contain}.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}.viewport{height:460px;overflow:auto;background:#26313b}.viewport img{max-width:none}.toolbar{display:flex;gap:12px;flex-wrap:wrap;align-items:end}label{display:block}select,input,button,textarea{padding:8px;max-width:100%}textarea{width:100%}pre{white-space:pre-wrap}#message{min-height:1.5em}@media(max-width:700px){.pair{grid-template-columns:1fr}}</style></head>
-<body><main class="container py-4"><nav><a href="/">← 相册</a> · <a href="/admin">管理与任务</a> · <a href="/settings">设置</a></nav>
-<h1 class="mt-3">选片</h1><p>按连续拍摄组比较 JPEG，建议最多 3 张。评分仍属实验；“拒绝”仅保存标记，预览清单并确认隔离后才移动原片。</p>
-<section class="panel"><h2 class="h5">开始分析</h2><div class="toolbar">
-<label>照片来源<select id="source"></select></label><label>来源内子目录（可留空）<input id="relative" placeholder="例如 20261014北京奥森北园"></label>
-<label>相邻间隔（秒）<input id="gap" type="number" min="0.1" value="5"></label><label>最长组跨度（秒）<input id="span" type="number" min="0.1" value="30"></label>
-<button id="start" class="btn btn-primary">开始选片</button><button id="stop" class="btn btn-outline-secondary">停止任务</button></div>
-<p class="mt-2 text-secondary">时间参数是实验起点，可按拍摄情况调整。相同文件和分析设置会复用缓存；停止会等待当前照片处理完毕。</p>
-<pre id="progress" aria-live="polite"></pre></section>
-<section class="panel"><div class="toolbar"><label>默认模式<select id="default-mode"><option value="safe">稳妥推荐</option><option value="assist">辅助比较</option><option value="relaxed">宽松推荐（实验）</option></select></label><button id="save-default">保存默认模式</button>
-<label>已保存的分析<select id="history"></select></label><button id="open">打开结果</button></div><p id="message" role="status"></p></section>
-<section id="revision-panel" class="panel" hidden><p id="revision-current" aria-live="polite"></p>
-<div class="toolbar"><label>分组历史版本<select id="revisions"></select></label><button id="open-revision">打开所选版本</button><button id="parent-revision" disabled>查看上一版本</button></div>
-<p>在旧版本继续调整会保留为另一分支；查看历史不会回滚人工标记。</p></section>
-<section class="panel" id="quarantine-panel"><h2 class="h5">可恢复隔离</h2>
-<p>将当前结果中已保存为“拒绝”的 JPEG 移入同一照片来源的隔离目录，保留原路径记录，可恢复，不永久删除。隔离后原路径暂不能显示或分析；恢复后可重新打开结果。</p>
-<div class="toolbar"><button id="quarantine-preview">预览拒绝原片清单</button><button id="quarantine-history">刷新隔离历史</button></div>
-<div id="quarantine-preview-result" aria-live="polite"></div><div id="quarantine-operations"></div></section>
-<div id="results"></div></main><script src="/lib/culling.js"></script></body></html>
+{% extends "base.html" %}
+
+{% block title %}快速选片 - 飞羽志 WingScribe{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-column gap-3">
+    <!-- 顶部选片分析控制区 -->
+    <div class="ws-card">
+        <div class="ws-card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <h1 class="h5 mb-0">⚡ 快速选片</h1>
+                <div class="small ws-muted">自动连拍分组 · 锐度推荐 · 极速标记后直接识别归档或隔离废片</div>
+            </div>
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <span id="cull-status-badge" class="badge bg-secondary">待命</span>
+                <span id="cull-progress-text" class="small ws-muted">暂无选片任务</span>
+            </div>
+        </div>
+        <div class="p-3">
+            <div class="row g-2 align-items-end">
+                <div class="col-md-3">
+                    <label for="source-select" class="form-label small ws-muted mb-1">照片来源</label>
+                    <select id="source-select" class="form-select form-select-sm"></select>
+                </div>
+                <div class="col-md-4">
+                    <label for="relative-input" class="form-label small ws-muted mb-1">相对子目录（可选）</label>
+                    <div class="input-group input-group-sm">
+                        <input id="relative-input" type="text" class="form-control" placeholder="留空表示扫描所选来源根目录">
+                        <button id="open-folder-picker-btn" type="button" class="btn btn-outline-secondary">浏览目录</button>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <label for="history-select" class="form-label small ws-muted mb-1">历史选片记录</label>
+                    <select id="history-select" class="form-select form-select-sm"></select>
+                </div>
+                <div class="col-md-2 d-flex gap-2">
+                    <button id="start-btn" type="button" class="btn btn-primary btn-sm flex-fill">开始选片</button>
+                    <button id="stop-btn" type="button" class="btn btn-outline-danger btn-sm" disabled>停止</button>
+                </div>
+            </div>
+
+            <div class="mt-2">
+                <a class="small ws-muted text-decoration-none" data-bs-toggle="collapse" href="#advanced-grouping-collapse" role="button" aria-expanded="false">
+                    ▸ 高级连拍分组参数（默认 5 秒间隔 / 30 秒跨度）
+                </a>
+                <div class="collapse mt-2" id="advanced-grouping-collapse">
+                    <div class="row g-2" style="max-width: 420px;">
+                        <div class="col-6">
+                            <label for="gap-input" class="form-label small ws-muted mb-1">连拍间隔上限（秒）</label>
+                            <input id="gap-input" type="number" class="form-control form-control-sm" value="5" min="0.5" max="3600" step="0.5">
+                        </div>
+                        <div class="col-6">
+                            <label for="span-input" class="form-label small ws-muted mb-1">单组时长上限（秒）</label>
+                            <input id="span-input" type="number" class="form-control form-control-sm" value="30" min="1" max="86400" step="1">
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 归档任务实时反馈条 -->
+    <div id="archive-status-banner" class="ws-card p-3 d-none">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+            <div class="d-flex align-items-center gap-2">
+                <span id="archive-status-badge" class="badge bg-info text-dark">归档任务</span>
+                <span id="archive-status-text" class="small fw-semibold">正在准备识别与归档…</span>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <a href="/admin" class="btn btn-outline-secondary btn-sm">前往任务管理查看日志</a>
+                <a href="/" class="btn btn-outline-primary btn-sm">前往图库查看结果</a>
+            </div>
+        </div>
+        <div class="progress" style="height: 8px;">
+            <div id="archive-progress-bar" class="progress-bar progress-bar-striped progress-bar-animated bg-success" style="width: 0%;"></div>
+        </div>
+    </div>
+
+    <!-- 吸顶工作区操作栏 -->
+    <div id="workspace-bar" class="ws-cull-toolbar d-none">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <span id="summary-counts" class="small fw-semibold">共 0 张</span>
+                <div id="filter-pills" class="btn-group btn-group-sm" role="group" aria-label="选片筛选">
+                    <button type="button" class="btn btn-outline-secondary active" data-filter="all">全部</button>
+                    <button type="button" class="btn btn-outline-success" data-filter="keep">保留</button>
+                    <button type="button" class="btn btn-outline-secondary" data-filter="undecided">待定</button>
+                    <button type="button" class="btn btn-outline-danger" data-filter="reject">拒绝</button>
+                    <button type="button" class="btn btn-outline-warning" data-filter="top3">Top-3 推荐</button>
+                </div>
+            </div>
+
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <button id="open-compare-btn" type="button" class="btn btn-outline-info btn-sm">
+                    双图 / 闪烁对比
+                </button>
+                <button id="open-quarantine-btn" type="button" class="btn btn-outline-danger btn-sm">
+                    隔离已拒绝原片 <span id="quarantine-count-badge" class="badge text-bg-danger ms-1">0</span>
+                </button>
+                <button id="archive-kept-btn" type="button" class="btn btn-success btn-sm fw-semibold" disabled>
+                    识别并归档保留片 (<span id="keep-btn-count">0</span>)
+                </button>
+            </div>
+        </div>
+
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2 pt-2 border-top" style="border-color: var(--ws-border) !important;">
+            <div class="ws-kbd-hints">
+                快捷键：
+                <kbd>P</kbd> 保留 ·
+                <kbd>X</kbd> 拒绝 ·
+                <kbd>U</kbd> 待定 ·
+                <kbd>←</kbd>/<kbd>→</kbd> 切换照片 ·
+                <kbd>Space</kbd> 100% 原像素对比 ·
+                <kbd>B</kbd> A/B 闪烁切换
+            </div>
+            <div id="snapshot-meta-hint" class="small ws-muted"></div>
+        </div>
+    </div>
+
+    <!-- 空状态 / 选片网格区 -->
+    <div id="culling-empty" class="ws-card p-5 text-center ws-muted">
+        选择一个包含连拍照片的来源目录并点击「开始选片」，或从上方「历史选片记录」切换已有分析结果。
+    </div>
+    <div id="culling-results" class="d-flex flex-column gap-4"></div>
+</div>
+
+<!-- 目录树选择弹窗 -->
+<div class="modal fade" id="folder-picker-modal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">选择待选片目录</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body">
+                <p class="small ws-muted mb-2">点击目录行即可选中；点击箭头展开子目录（目录范围受系统配置来源限制）。</p>
+                <div id="cull-folder-tree" class="ws-folder-tree" style="max-height: 360px;">
+                    <div class="ws-muted small px-3 py-2">正在加载目录…</div>
+                </div>
+                <div id="cull-folder-selected-preview" class="small mt-2 text-info"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">取消</button>
+                <button id="confirm-folder-picker-btn" type="button" class="btn btn-primary btn-sm" disabled>使用该目录</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 100% 原像素并排 / A-B 闪烁对比弹窗 -->
+<div class="modal fade" id="compare-modal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-fullscreen">
+        <div class="modal-content">
+            <div class="modal-header py-2 flex-wrap gap-2">
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <span class="fw-semibold">🔍 原像素细节对比</span>
+                    <div class="btn-group btn-group-sm" role="group" aria-label="对比模式">
+                        <button id="compare-mode-side" type="button" class="btn btn-primary active">并排同步对比</button>
+                        <button id="compare-mode-blink" type="button" class="btn btn-outline-primary">A/B 闪烁对比</button>
+                    </div>
+                    <div class="btn-group btn-group-sm" role="group" aria-label="缩放比例">
+                        <button type="button" class="btn btn-outline-secondary compare-zoom-btn" data-zoom="0.5">50%</button>
+                        <button type="button" class="btn btn-outline-secondary compare-zoom-btn active" data-zoom="1">100%</button>
+                        <button type="button" class="btn btn-outline-secondary compare-zoom-btn" data-zoom="2">200%</button>
+                    </div>
+                    <button id="blink-toggle-btn" type="button" class="btn btn-outline-warning btn-sm d-none">
+                        切换 A/B (<kbd>B</kbd>)
+                    </button>
+                </div>
+
+                <div class="d-flex align-items-center gap-2 flex-wrap ms-auto">
+                    <span id="compare-active-label" class="small ws-muted"></span>
+                    <div class="btn-group btn-group-sm" role="group" aria-label="快速标记当前对比图">
+                        <button type="button" class="btn btn-outline-success compare-mark-btn" data-decision="keep">P 保留</button>
+                        <button type="button" class="btn btn-outline-secondary compare-mark-btn" data-decision="undecided">U 待定</button>
+                        <button type="button" class="btn btn-outline-danger compare-mark-btn" data-decision="reject">X 拒绝</button>
+                    </div>
+                    <button type="button" class="btn-close ms-2" data-bs-dismiss="modal" aria-label="关闭"></button>
+                </div>
+            </div>
+
+            <div class="modal-body p-2">
+                <div class="row g-2 mb-2 align-items-center">
+                    <div class="col-md-6 d-flex align-items-center gap-2">
+                        <span class="badge bg-info text-dark">A</span>
+                        <select id="compare-select-a" class="form-select form-select-sm"></select>
+                    </div>
+                    <div class="col-md-6 d-flex align-items-center gap-2">
+                        <span class="badge bg-warning text-dark">B</span>
+                        <select id="compare-select-b" class="form-select form-select-sm"></select>
+                    </div>
+                </div>
+
+                <!-- 并排同步模式 -->
+                <div id="compare-side-stage" class="ws-compare-stage">
+                    <div class="ws-compare-pane">
+                        <div class="px-2 py-1 small ws-muted border-bottom d-flex justify-content-between" style="border-color: var(--ws-border) !important;">
+                            <span id="compare-caption-a">图 A</span>
+                            <span>拖拽或滚轮平移（左右同步）</span>
+                        </div>
+                        <div id="compare-viewport-a" class="ws-compare-viewport">
+                            <img id="compare-img-a" alt="对比图 A">
+                        </div>
+                    </div>
+                    <div class="ws-compare-pane">
+                        <div class="px-2 py-1 small ws-muted border-bottom d-flex justify-content-between" style="border-color: var(--ws-border) !important;">
+                            <span id="compare-caption-b">图 B</span>
+                            <span>拖拽或滚轮平移（左右同步）</span>
+                        </div>
+                        <div id="compare-viewport-b" class="ws-compare-viewport">
+                            <img id="compare-img-b" alt="对比图 B">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- A/B 闪烁模式 -->
+                <div id="compare-blink-stage" class="ws-blink-stage d-none">
+                    <div class="px-3 py-1 small d-flex justify-content-between align-items-center border-bottom" style="background-color: var(--ws-surface); border-color: var(--ws-border) !important;">
+                        <span id="blink-status-text" class="fw-semibold text-warning">当前显示：A</span>
+                        <span class="ws-muted">点击画面或按 <kbd>B</kbd> 键瞬间交替显示 A / B</span>
+                    </div>
+                    <div id="compare-blink-viewport" class="ws-blink-viewport">
+                        <img id="blink-img-a" alt="闪烁图 A">
+                        <img id="blink-img-b" alt="闪烁图 B" class="d-none">
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 多鸟改选主体弹窗 -->
+<div class="modal fade" id="subject-modal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">🎯 改选评分主体</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body">
+                <p id="subject-modal-desc" class="small ws-muted mb-2"></p>
+                <div id="subject-choice-list" class="d-flex flex-wrap gap-2 mb-3"></div>
+                <div class="text-center rounded p-2" style="background-color: var(--ws-console-bg);">
+                    <img id="subject-preview-img" class="img-fluid rounded" style="max-height: 60vh;" alt="主体框选预览">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">取消</button>
+                <button id="apply-subject-btn" type="button" class="btn btn-primary btn-sm">应用主体并重新评分</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 隔离废片与恢复抽屉 -->
+<div class="offcanvas offcanvas-end" tabindex="-1" id="quarantine-drawer" aria-labelledby="quarantine-drawer-label" style="width: min(560px, 95vw);">
+    <div class="offcanvas-header border-bottom" style="border-color: var(--ws-border) !important;">
+        <h5 class="offcanvas-title" id="quarantine-drawer-label">🗂️ 废片隔离与可逆恢复</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="关闭"></button>
+    </div>
+    <div class="offcanvas-body d-flex flex-column gap-3">
+        <ul class="nav nav-tabs" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button id="quarantine-exec-tab" class="nav-link active" data-bs-toggle="tab" data-bs-target="#quarantine-exec-pane" type="button" role="tab">
+                    隔离已拒绝原片
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button id="quarantine-history-tab" class="nav-link" data-bs-toggle="tab" data-bs-target="#quarantine-history-pane" type="button" role="tab">
+                    隔离历史与恢复
+                </button>
+            </li>
+        </ul>
+
+        <div class="tab-content flex-fill">
+            <div class="tab-pane fade show active" id="quarantine-exec-pane" role="tabpanel">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <span class="small ws-muted">仅移动已标为「拒绝」的原片至隐藏隔离目录，不删除文件。</span>
+                    <button id="refresh-quarantine-preview-btn" type="button" class="btn btn-outline-secondary btn-sm">刷新预览</button>
+                </div>
+                <div id="quarantine-preview-result" class="small"></div>
+            </div>
+
+            <div class="tab-pane fade" id="quarantine-history-pane" role="tabpanel">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <span class="small ws-muted">可随时预览并把隔离原片无损移回原路径。</span>
+                    <button id="refresh-quarantine-history-btn" type="button" class="btn btn-outline-secondary btn-sm">刷新历史</button>
+                </div>
+                <div id="quarantine-restore-preview" class="mb-3"></div>
+                <div id="quarantine-operations" class="d-flex flex-column gap-2"></div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="/lib/js/culling.js"></script>
+{% endblock %}

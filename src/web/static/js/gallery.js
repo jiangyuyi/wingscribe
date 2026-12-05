@@ -202,7 +202,7 @@
     locSelect.value = (facets.locations || []).includes(curLoc) ? curLoc : '';
   }
 
-  function buildPaginationControls(compact = false) {
+  function buildPaginationControls() {
     const group = el('div', { className: 'btn-group btn-group-sm' });
     const prevBtn = el(
       'button',
@@ -239,7 +239,7 @@
       `${currentPage} / ${totalPages} 页`
     );
 
-    group.append(prevBtn, compact ? null : pageInfo, nextBtn);
+    group.append(prevBtn, pageInfo, nextBtn);
     return group;
   }
 
@@ -269,8 +269,8 @@
     const endIdx = state.offset + state.photos.length;
     $('gallery-summary').textContent = `显示第 ${startIdx}–${endIdx} 张 / 共 ${state.totalCount} 张照片`;
 
-    $('pagination-top').replaceChildren(buildPaginationControls(true));
-    $('pagination-bottom').replaceChildren(buildPaginationControls(false));
+    $('pagination-top').replaceChildren(buildPaginationControls());
+    $('pagination-bottom').replaceChildren(buildPaginationControls());
 
     grid.replaceChildren();
     if (state.photos.length === 0) {

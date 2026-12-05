@@ -27,3 +27,19 @@ def test_config_definition_exposes_quality_modes():
     assert quality_mode["type"] == "select"
     assert quality_mode["default"] == "legacy_reject"
     assert quality_mode["options"] == ["legacy_reject", "score_only", "disabled"]
+
+
+def test_settings_ui_exposes_inference_batch_size_and_mps_device():
+    from pathlib import Path
+
+    definition = config_helpers.get_config_definition()
+    device_field = next(item for item in definition["advanced"]["processing"] if item["key"] == "device")
+    batch_field = next(
+        item for item in definition["advanced"]["recognition"] if item["key"] == "local.inference_batch_size"
+    )
+    assert "mps" in device_field["options"]
+    assert batch_field["default"] == 16
+
+    js_text = Path("src/web/static/js/settings.js").read_text(encoding="utf-8")
+    assert "recognition.local.inference_batch_size" in js_text
+    assert "'mps'" in js_text or '"mps"' in js_text

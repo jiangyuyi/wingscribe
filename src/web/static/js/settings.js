@@ -69,6 +69,7 @@
 
       'recognition.mode': String(getPath(config, 'recognition.mode', 'local')),
       'recognition.local.model_type': String(getPath(config, 'recognition.local.model_type', 'bioclip-2')),
+      'recognition.local.inference_batch_size': String(getPath(config, 'recognition.local.inference_batch_size', 16)),
       'recognition.hf_mirror': String(getPath(config, 'recognition.hf_mirror', 'https://hf-mirror.com')),
       'recognition.region_filter': String(getPath(config, 'recognition.region_filter', 'auto')),
       'recognition.top_k': String(getPath(config, 'recognition.top_k', 5)),
@@ -637,8 +638,9 @@
         label: '推理硬件设备',
         kind: 'select',
         options: [
-          { value: 'auto', label: 'auto（自动优先 CUDA）' },
+          { value: 'auto', label: 'auto（自动检测 CUDA / MPS）' },
           { value: 'cuda', label: 'cuda（NVIDIA GPU）' },
+          { value: 'mps', label: 'mps（Apple Silicon GPU）' },
           { value: 'cpu', label: 'cpu（仅 CPU）' },
         ],
       },
@@ -685,6 +687,13 @@
     ]);
 
     renderFieldsGroup('advanced-recognition-fields', [
+      {
+        fullKey: 'recognition.local.inference_batch_size',
+        label: '本地推理批大小',
+        kind: 'number',
+        valueType: 'int',
+        help: '单次前向推理的图片裁切数量（默认 16），显存或内存不足时可调小。',
+      },
       {
         fullKey: 'recognition.region_filter',
         label: '地域物种过滤',
@@ -788,6 +797,7 @@
       'processing.blur_threshold': 'float',
       'processing.target_size': 'int',
       'processing.crop_padding': 'int',
+      'recognition.local.inference_batch_size': 'int',
       'recognition.top_k': 'int',
       'recognition.alternatives_threshold': 'int',
       'recognition.low_confidence_threshold': 'int',

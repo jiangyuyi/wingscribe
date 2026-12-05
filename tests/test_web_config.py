@@ -272,6 +272,10 @@ def test_admin_and_settings_pages_render_offline_studio_ui(tmp_path):
         assert 'id="task-state"' in admin_page.text
         assert 'id="stop-btn"' in admin_page.text
         assert 'id="rebuild-stats-btn"' in admin_page.text
+        assert 'id="folder-tree"' in admin_page.text
+        assert '/lib/js/admin.js?v=20261205' in admin_page.text
+        assert 'id="date-tab"' not in admin_page.text
+        assert 'id="date-range-panel"' not in admin_page.text
 
         settings_page = client.get("/settings")
         assert settings_page.status_code == 200

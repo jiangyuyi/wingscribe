@@ -40,60 +40,29 @@
     </div>
 
     <div class="p-4">
-        <ul class="nav nav-pills mb-3" id="pipelineTabs" role="tablist">
-            <li class="nav-item" role="presentation">
-                <button class="nav-link active" id="date-tab" data-bs-toggle="tab" data-bs-target="#date-range-panel" type="button" role="tab">
-                    按日期范围
-                </button>
-            </li>
-            <li class="nav-item" role="presentation">
-                <button class="nav-link" id="folder-tab" data-bs-toggle="tab" data-bs-target="#folder-panel" type="button" role="tab">
-                    按目录选择
-                </button>
-            </li>
-        </ul>
+        <div id="folder-panel" class="mb-3">
+            <div class="mb-3">
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                    <span class="small ws-muted">已选目录：</span>
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="small text-info" id="selected-count">已选 0 个目录</span>
+                        <button id="clear-folders-btn" type="button" class="btn btn-sm btn-outline-secondary py-0">清空选择</button>
+                    </div>
+                </div>
+                <textarea id="selected-paths" class="form-control form-control-sm" rows="3" readonly placeholder="点击下方目录树勾选需要处理的文件夹…"></textarea>
+            </div>
 
-        <div class="tab-content mb-3" id="pipelineTabContent">
-            <div class="tab-pane fade show active" id="date-range-panel" role="tabpanel">
-                <div class="row g-3 align-items-end">
-                    <div class="col-md-4">
-                        <label class="form-label small" for="start-date">开始日期</label>
-                        <input type="date" id="start-date" class="form-control form-control-sm">
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label small" for="end-date">结束日期</label>
-                        <input type="date" id="end-date" class="form-control form-control-sm">
-                    </div>
-                    <div class="col-md-4">
-                        <div class="small ws-muted">留空表示扫描全部已启用照片源（增量跳过已处理原片）</div>
-                    </div>
+            <div class="mb-2">
+                <div class="small ws-muted mb-1">可选目录（点击箭头展开子目录）：</div>
+                <div id="folder-tree" class="ws-folder-tree">
+                    <div class="text-center ws-muted py-3">正在加载目录…</div>
                 </div>
             </div>
 
-            <div class="tab-pane fade" id="folder-panel" role="tabpanel">
-                <div class="mb-3">
-                    <div class="d-flex justify-content-between align-items-center mb-1">
-                        <span class="small ws-muted">已选目录：</span>
-                        <div class="d-flex align-items-center gap-2">
-                            <span class="small text-info" id="selected-count">已选 0 个目录</span>
-                            <button id="clear-folders-btn" type="button" class="btn btn-sm btn-outline-secondary py-0">清空选择</button>
-                        </div>
-                    </div>
-                    <textarea id="selected-paths" class="form-control form-control-sm" rows="3" readonly placeholder="点击下方目录树勾选需要处理的文件夹…"></textarea>
-                </div>
-
-                <div class="mb-2">
-                    <div class="small ws-muted mb-1">可选目录（点击箭头展开子目录）：</div>
-                    <div id="folder-tree" class="ws-folder-tree">
-                        <div class="text-center ws-muted py-3">正在加载目录…</div>
-                    </div>
-                </div>
-
-                <label class="form-check mt-2">
-                    <input type="checkbox" id="recursive-folders" class="form-check-input" checked>
-                    <span class="form-check-label small">包含子目录</span>
-                </label>
-            </div>
+            <label class="form-check mt-2">
+                <input type="checkbox" id="recursive-folders" class="form-check-input" checked>
+                <span class="form-check-label small">包含子目录</span>
+            </label>
         </div>
 
         <div class="d-flex justify-content-between align-items-center mb-2">
@@ -155,5 +124,5 @@
 {% endblock %}
 
 {% block extra_scripts %}
-<script src="/lib/js/admin.js"></script>
+<script src="/lib/js/admin.js?v=20261205"></script>
 {% endblock %}

@@ -21,6 +21,7 @@
 ## 当前已知边界
 
 - `pyproject.toml` 中仍有历史遗留依赖（`sqlalchemy`、`PyExifTool`、`transformers`）未实际导入；因与 `uv.lock` / `installer/locks/manifest.json` 强绑定，需在安装有 `uv` 的环境同步更新锁文件后再一并移除（`legacy_ioc_importer.py` 已改为延迟按需导入 `pandas`）。
+- `/admin` 任务管理页已隐藏“按日期范围”入口（当前版本仅保留“按目录选择”，以避免日期范围语义歧义与边界 bug）；后端 `/api/pipeline/start`（`start_date`/`end_date`）、`TaskManager.start_pipeline`、`SmartScanner` 日期范围剪枝以及 CLI `--start-date`/`--end-date` 逻辑暂保持原样未删，待后续统一评审后清理。
 
 ## 已完成里程碑
 
@@ -52,6 +53,7 @@
 
 ## 后续远期路线
 
+- 清理 `/admin` 隐藏“按日期范围”后遗留的后台逻辑（`/api/pipeline/start` 按日期范围路径、`TaskManager.start_pipeline`、`SmartScanner` 日期范围筛选及 CLI `--start-date`/`--end-date` 的取舍与测试整理）。
 - 在带 `uv` 的环境清理 `pyproject.toml` 历史冗余依赖并重新导出 `uv.lock` / `installer/locks/*`。
 - 原生 macOS `.dmg` 安装包制作与真机端到端验收。
 - RAW 格式（CR3/NEF/ARW）与 RAW+JPEG 成对管理。

@@ -303,44 +303,6 @@
 
   async function startPipeline() {
     const startBtn = document.getElementById('start-btn');
-    const dateTabActive = document.getElementById('date-tab').classList.contains('active');
-
-    if (dateTabActive) {
-      const sRaw = document.getElementById('start-date').value;
-      const eRaw = document.getElementById('end-date').value;
-      const sDate = sRaw ? sRaw.replace(/-/g, '') : null;
-      const eDate = eRaw ? eRaw.replace(/-/g, '') : null;
-
-      const msg = (sDate || eDate)
-        ? `确认开始处理日期范围 [${sDate || '最早'} ~ ${eDate || '最新'}]？`
-        : '确认扫描全部已启用的照片源？（已处理照片会自动跳过）';
-      if (!confirm(msg)) return;
-
-      startBtn.disabled = true;
-      startBtn.textContent = '⏳ 启动中…';
-      appendLog('=== 请求启动批量处理流水线 ===', 'text-warning');
-
-      try {
-        const data = await fetchJson('/api/pipeline/start', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ start_date: sDate, end_date: eDate }),
-        });
-        if (data.status === 'error') {
-          toast(data.message || '启动失败', 'danger');
-          appendLog(`启动被拒绝：${data.message}`, 'text-danger');
-        } else {
-          toast('流水线任务已启动', 'success');
-        }
-      } catch (err) {
-        toast(`启动失败：${err.message}`, 'danger');
-        appendLog(`请求失败：${err.message}`, 'text-danger');
-      } finally {
-        refreshTaskState();
-      }
-      return;
-    }
-
     const paths = Array.from(selectedFolders);
     if (paths.length === 0) {
       toast('请至少选择一个目录', 'warning');
@@ -438,12 +400,12 @@
     });
     document.getElementById('rebuild-stats-btn').addEventListener('click', rebuildStats);
     document.getElementById('reset-system-btn').addEventListener('click', resetSystem);
-    document.getElementById('folder-tab').addEventListener('shown.bs.tab', loadFolderTree);
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) refreshTaskState();
     });
 
     connectWS();
+    loadFolderTree();
     refreshTaskState();
     loadHistory();
     loadStats();

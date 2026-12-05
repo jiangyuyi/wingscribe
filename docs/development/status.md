@@ -33,7 +33,22 @@
   - 将 `IOCManager` 拆分为 `TaxonomyRepository`、`PhotoRepository` 与延迟导入 `pandas` 的 `legacy_ioc_importer.py`，保留旧门面 100% 兼容。
   - 引入共享 `ModelPool`（Web / 选片 / 流水线跨任务复用检测与识别模型，并在模型配置变更热加载或停机时释放），补充 Apple Silicon `MPS` 设备检测与 macOS Homebrew ExifTool 自动探测。
   - 接通 `recognition.local.inference_batch_size` 图像分批推理、文本特征磁盘持久化缓存与可中断编码，并为 `src/pipeline_runner.py` 增加 `--config`/`--start-date`/`--end-date`/`--folders`/`--no-recursive`/`--skip-check` CLI 参数。
-  - 新增并对齐 [macOS 部署指南](../user/macos.md) 与开发/架构文档。
+  - 修复后台非交互桌面浏览弹窗阻塞并加入暗房网页目录浏览器回退（`GET /api/config/fs_list`），补齐设置页 `inference_batch_size` 与 `mps` 表单字段，并统一 `env_check.py` 与 `ExifWriter` 的 ExifTool 探测逻辑。
+  - 新增并对齐 [macOS 部署指南](../user/macos.md)、[配置指南](../user/configuration.md)、[选片使用说明](../user/culling.md) 与开发/架构文档。
+
+## 关键里程碑与提交索引（Phase 0–4）
+
+可通过 `git show <提交>` 追溯各阶段架构调整与实测修复细节（历史旧版完整快照保留在标签 `archive/pre-cleanup-2026-11-30` / `537a20a`）：
+
+| 阶段 / 类型 | 提交 | 说明 |
+| --- | --- | --- |
+| Phase 0–2 | `17a5d36` | 退役冗余识别适配器与旧部署脚本、修复路径穿越/同源校验、启用 SQLite WAL 与磁盘缩略图缓存 |
+| Phase 3A | `e6f58c2` | 统一离线暗房 `base.html`、`/settings` 多源编辑与热生效、重整 `/admin` |
+| Phase 3B | `eadc70d` | 简化暗房 `/culling`（自动保存/快捷键/Synced Zoom/A-B Blink）并打通选片保留→归档闭环 |
+| Phase 3C | `85564d5` | 重构 `/` 图库、灯箱 EXIF 面板、批量纠错与鸟种图鉴，消除前端 `innerHTML` XSS |
+| 实测修复与合并 | `ae0f079`, `a3533db`, `7599471` | 文本特征磁盘持久化缓存、可中断编码、内置 `installer/tools/exiftool.exe` 解析、同步 3.0.0 与分页 `null` 修复 |
+| Phase 4 | `24faed3`, `249cca4`, `d35a7f1` | `sqlite_conn` 工厂、修订排序去抖、`IOCManager` 仓储拆分、`ModelPool`、`MPS`/macOS 适配、分批推理与 CLI |
+| 实测收尾 | `b1900b3`, `89b2a63`, `e08a48a` | 非交互桌面原生弹窗快速失败+网页目录浏览器、`settings.js` 缓存破除、补充设置页字段与 `env_check.py` ExifTool 对齐 |
 
 ## 后续远期路线
 

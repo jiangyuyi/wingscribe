@@ -270,8 +270,10 @@ def validate_config_path(path: str, path_type: str = "directory"):
 
 def open_folder_dialog(title: str, initial_dir: str = "") -> str:
     if sys.platform == 'win32':
-        from src.web.native_picker import choose_path
-        return choose_path('folder', title, initial_dir)
+        from src.web import native_picker
+        if not native_picker.is_interactive_desktop():
+            raise RuntimeError("当前服务运行在后台非交互桌面会话中，已切换为网页目录浏览器。")
+        return native_picker.choose_path('folder', title, initial_dir)
     result = {"path": None, "error": None}
 
     def _run_dialog():
@@ -299,8 +301,10 @@ def open_folder_dialog(title: str, initial_dir: str = "") -> str:
 
 def open_file_dialog(title: str, initial_file: str = "", file_types: str = "") -> str:
     if sys.platform == 'win32':
-        from src.web.native_picker import choose_path
-        return choose_path('file', title, initial_file, file_types)
+        from src.web import native_picker
+        if not native_picker.is_interactive_desktop():
+            raise RuntimeError("当前服务运行在后台非交互桌面会话中，已切换为网页目录浏览器。")
+        return native_picker.choose_path('file', title, initial_file, file_types)
     result = {"path": None, "error": None}
 
     def _run_dialog():
@@ -337,12 +341,111 @@ def open_file_dialog(title: str, initial_file: str = "", file_types: str = "") -
     return result["path"]
 
 
+def _list_fs_roots() -> list[dict]:
+    roots: list[dict] = []
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            bitmask = ctypes.windll.kernel32.GetLogicalDrives()
+            for idx in range(26):
+                if bitmask & (1 << idx):
+                    drive = f"{chr(65 + idx)}:\\"
+                    try:
+                        if os.path.isdir(drive):
+                            roots.append({"label": f"{chr(65 + idx)}:", "path": drive})
+                    except OSError:
+                        continue
+        except Exception:
+            pass
+    else:
+        roots.append({"label": "/", "path": "/"})
+        if Path("/Volumes").is_dir():
+            roots.append({"label": "Volumes", "path": "/Volumes"})
+
+    try:
+        home = Path.home()
+        if home.is_dir():
+            roots.append({"label": f"用户目录 ({home.name})", "path": str(home)})
+    except Exception:
+        pass
+    return roots
+
+
+def list_filesystem_entries(path: str = "", kind: str = "folder", file_types: str = "") -> dict:
+    """Safely browse local directories and files for the in-browser settings picker."""
+    normalized_kind = "file" if kind == "file" else "folder"
+    allowed_exts = {
+        "." + ext.strip().lower().lstrip(".")
+        for ext in (file_types or "").split("|")
+        if ext.strip()
+    }
+    roots = _list_fs_roots()
+    root_entries = [{"name": root["label"], "path": root["path"], "is_dir": True} for root in roots]
+
+    raw_path = (path or "").strip()
+    if not raw_path:
+        return {"current_path": "", "parent_path": None, "roots": roots, "entries": root_entries}
+
+    target = Path(raw_path).expanduser()
+    try:
+        if target.is_file():
+            target = target.parent
+        while not target.is_dir():
+            if target.parent == target:
+                break
+            target = target.parent
+        if target.is_dir():
+            target = target.resolve()
+        else:
+            return {"current_path": "", "parent_path": None, "roots": roots, "entries": root_entries}
+    except OSError:
+        return {"current_path": "", "parent_path": None, "roots": roots, "entries": root_entries}
+
+    skip_names = {"$RECYCLE.BIN", "System Volume Information"}
+    dirs: list[dict] = []
+    files: list[dict] = []
+    try:
+        for child in target.iterdir():
+            name = child.name
+            if name in skip_names:
+                continue
+            try:
+                is_dir = child.is_dir()
+                if is_dir:
+                    dirs.append({"name": name, "path": str(child), "is_dir": True})
+                elif normalized_kind == "file":
+                    if not allowed_exts or child.suffix.lower() in allowed_exts:
+                        files.append({"name": name, "path": str(child), "is_dir": False})
+            except OSError:
+                continue
+    except OSError as exc:
+        return {
+            "current_path": str(target),
+            "parent_path": str(target.parent) if target.parent != target else "",
+            "roots": roots,
+            "entries": [],
+            "error": str(exc),
+        }
+
+    dirs.sort(key=lambda item: item["name"].casefold())
+    files.sort(key=lambda item: item["name"].casefold())
+    entries = (dirs + files)[:500]
+    parent_path = str(target.parent) if target.parent != target else ""
+    return {
+        "current_path": str(target),
+        "parent_path": parent_path,
+        "roots": roots,
+        "entries": entries,
+    }
+
+
 async def browse_folder_api(title: str = "选择文件夹", initial_path: str = ""):
     try:
         folder_path = await asyncio.to_thread(open_folder_dialog, title, initial_path)
         return {"path": folder_path}
     except Exception as exc:
-        return {"error": str(exc), "path": None}
+        return {"error": str(exc), "path": None, "fallback": "web"}
 
 
 async def browse_file_api(title: str = "选择文件", initial_path: str = "", file_types: str = "xlsx|xls"):
@@ -350,4 +453,4 @@ async def browse_file_api(title: str = "选择文件", initial_path: str = "", f
         file_path = await asyncio.to_thread(open_file_dialog, title, initial_path, file_types)
         return {"path": file_path}
     except Exception as exc:
-        return {"error": str(exc), "path": None}
+        return {"error": str(exc), "path": None, "fallback": "web"}

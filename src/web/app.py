@@ -885,7 +885,7 @@ class WebRuntime:
             folder_path = await asyncio.to_thread(self.open_folder_dialog, title, initial_path)
             return {"path": folder_path}
         except Exception as e:
-            return {"error": str(e), "path": None}
+            return {"error": str(e), "path": None, "fallback": "web"}
 
 
     async def browse_file_api(self, title: str = "选择文件", initial_path: str = "", file_types: str = "csv|db|pt"):
@@ -894,7 +894,12 @@ class WebRuntime:
             file_path = await asyncio.to_thread(self.open_file_dialog, title, initial_path, file_types)
             return {"path": file_path}
         except Exception as e:
-            return {"error": str(e), "path": None}
+            return {"error": str(e), "path": None, "fallback": "web"}
+
+
+    async def list_fs_api(self, path: str = "", kind: str = "folder", file_types: str = ""):
+        """API endpoint to list directories/files for in-browser path selection."""
+        return await asyncio.to_thread(config_service.list_filesystem_entries, path, kind, file_types)
 
 
 def create_app(base_dir: Path = BASE_DIR, *, config_override=None) -> FastAPI:
@@ -944,6 +949,7 @@ def create_app(base_dir: Path = BASE_DIR, *, config_override=None) -> FastAPI:
     app.get("/api/config/validate")(runtime.validate_config_path)
     app.post("/api/config/browse_folder")(runtime.browse_folder_api)
     app.post("/api/config/browse_file")(runtime.browse_file_api)
+    app.get("/api/config/fs_list")(runtime.list_fs_api)
     return app
 
 

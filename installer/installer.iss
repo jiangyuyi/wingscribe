@@ -3,7 +3,7 @@
 
 #define AppName "WingScribe"
 #ifndef AppVersion
-  #define AppVersion "3.0.2"
+  #define AppVersion "4.0.0"
 #endif
 #define AppPublisher "WingScribe Project"
 #define AppExeName "start_web.bat"

@@ -29,7 +29,7 @@ begin
   if MsgBox('WingScribe needs the Microsoft Visual C++ x64 runtime. Setup will open its installer. Complete the license/admin prompts and CLOSE its completion window to continue. No automatic restart will be requested. Continue?', mbConfirmation, MB_YESNO) <> IDYES then exit;
   ExtractTemporaryFile('vc_redist.x64.exe');
   PackagePath := ExpandConstant('{tmp}\vc_redist.x64.exe');
-  if CompareText(GetSHA256OfFile(PackagePath), '843068991daaa1f73ad9f6239bce4d0f6a07a51f18c37ea2a867e9beca71295c') <> 0 then begin
+  if CompareText(GetSHA256OfFile(PackagePath), '9c02c9ed120f671b900e6b9471d890e3b2414117a7e53f4ae2e855466fa2b7c9') <> 0 then begin
     Result := 'Bundled Microsoft runtime hash mismatch. Installation stopped.';
     exit;
   end;

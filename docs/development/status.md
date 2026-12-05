@@ -43,6 +43,9 @@
     - 目录树递归继承 / 半选排除 / 先统计固定总数后处理的双阶段进度（`FolderSelection` + `phase`）。
     - 升级全球默认名录至 **AviList v2026**（11,172 种）及 Avibase 中国 1,539 种候选过滤（含 `upgrade-from AviList-v2025b` 迁移守卫与区域预览脚本），并保留 Phase 0–4 全部架构整合与精简边界。
   - 将中英文用户文档、配置指南、分类手册与项目状态统一对齐至最新版本，并基于实测 AviList v2026 扫描重截更新 `docs/screenshots/` 暗房界面截图。
+- **4.0.0 正式发布准备（已完成）**：
+  - 将 `pyproject.toml`、`uv.lock`、`installer/locks/manifest.json`、Inno 安装器及 CI 工作流版本统一升级至 `4.0.0`，新增中英文 `docs/releases/4.0.0.md` 并对齐全站版本引用。
+  - 将安装器内嵌 Microsoft Visual C++ x64 运行库固定摘要从 `14.51.36247` 更新为微软当前签名版本 `14.52.37029`（`Valid` 微软数字签名校验通过），修复此前 `v3.0.2` 安装器 CI 在 `prepare_vcredist.ps1` 处失败的问题。
 
 ## 关键里程碑与提交索引（Phase 0–4）
 

@@ -6,7 +6,7 @@
 
 这是一个开源个人项目；文档按当前仓库实现整理，早期方案、实验结果与离线评测保留在历史归档中。
 
-[3.0.2 发布说明](docs/releases/3.0.2.md) · [从旧版升级](docs/user/upgrade-3.md) · [文档总览](docs/README.md) · [安装与使用](docs/user/getting-started.md) · [配置](docs/user/configuration.md) · [项目状态与路线](docs/development/status.md)
+[4.0.0 发布说明](docs/releases/4.0.0.md) · [从旧版升级](docs/user/upgrade-3.md) · [文档总览](docs/README.md) · [安装与使用](docs/user/getting-started.md) · [配置](docs/user/configuration.md) · [项目状态与路线](docs/development/status.md)
 
 ## 当前能力
 

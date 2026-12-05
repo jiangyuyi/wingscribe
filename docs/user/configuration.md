@@ -1,6 +1,6 @@
 # WingScribe 配置指南
 
-核对日期：2026-10-16。以下以代码实际读取为准；表中数值是配置示例，不保证所有缺省回退相同。系统主要使用 `config/` 目录下的两个 YAML 文件进行配置：
+核对日期：2026-12-05。以下以代码实际读取为准；表中数值是配置示例，不保证所有缺省回退相同。系统主要使用 `config/` 目录下的两个 YAML 文件进行配置：
 
 1.  `settings.yaml`: 主配置文件，包含路径、处理逻辑和应用行为设置。
 2.  `secrets.yaml`: 安全配置文件，用于存储 API 密钥（此文件不会被 Git 追踪）。
@@ -73,7 +73,7 @@ paths:
 
 | 参数 | 描述 | 默认值 |
 | :--- | :--- | :--- |
-| `device` | 硬件加速。选项: `cuda` (NVIDIA GPU), `cpu`, `auto` (自动检测)。 | `auto` |
+| `device` | 硬件加速。选项: `auto` (自动检测 CUDA / Apple Silicon MPS / CPU), `cuda` (NVIDIA GPU), `mps` (Apple Silicon GPU), `cpu`。 | `auto` |
 | `yolo_model` | YOLO 检测模型路径，不作跨模型性能保证。 | `data/models/yolo26n.pt` |
 | `confidence_threshold` | **检测**鸟类目标的最低置信度 (0-1)。 | `0.5` |
 | `blur_threshold` | 拉普拉斯方差阈值。仅在 `legacy_reject` 下用于跳过模糊图片；小于等于 0 时该模式不计算质量。 | `40.0` |
@@ -106,12 +106,14 @@ recognition:
   local:
     # 2.5 保持实验选项；显式指定模型，避免缺省回退差异
     model_type: "bioclip-2"
+    batch_size: 512
     inference_batch_size: 16
 ```
 
-支持的本地模型为 `bioclip`、`bioclip-2` 和实验性的 `bioclip-2.5-vith14`。未知名称会直接报错。请显式设置 `recognition.local.model_type`：样例使用 `bioclip-2`，但流水线缺少该项时回退 `bioclip`。样例中的 `local.batch_size` 暂未接入读取，文本编码批次在代码中固定为 512。
+支持的本地模型为 `bioclip`、`bioclip-2` 和实验性的 `bioclip-2.5-vith14`。未知名称会直接报错。请显式设置 `recognition.local.model_type`：样例使用 `bioclip-2`，但流水线缺少该项时回退 `bioclip`。
 
-进一步代码核查发现：`local.inference_batch_size` 虽被读取，当前流水线没有使用它切分批次。因此不能承诺调小此值可降低显存；示例保留该配置，但其实现缺口见 [项目状态](../development/status.md)。
+- `local.batch_size`：控制候选物种文本标签编码的批大小；`cuda` 按配置值（默认 `512`），`mps` 默认 `256`，`cpu` 自动封顶 `64`；编码后的文本特征会自动持久化缓存至 `paths.model_cache_dir/text_cache/*.pt`（fp16）。
+- `local.inference_batch_size`：控制本地图像前向推理的分批大小（默认 `16`），可在设置页「高级设置 → 本地推理批大小」调整，显存或统一内存紧张时调小此项即可有效降低峰值显存占用。
 
 ---
 
@@ -140,9 +142,10 @@ recognition:
 
 仅在使用 `recognition.mode: dongniao` 时填写；`local` 模式无需创建或填写此文件。
 
-## 3. 启动参数
+## 3. 启动参数与 CLI 入口
 
-Web 入口支持 `python src/web/app.py --host 127.0.0.1 --port 8000`，命令行参数优先于 `web.host/port`。当前代码没有读取 `WS_HOST` / `WS_PORT`，不再将其列为可用覆盖方式。
+- Web 入口：`python src/web/app.py [--host 127.0.0.1] [--port 8000]`，命令行参数优先于 `web.host` / `web.port`。当前代码没有读取 `WS_HOST` / `WS_PORT`，不再将其列为可用覆盖方式。
+- 命令行批处理：`python src/pipeline_runner.py [--config config/settings.yaml] [--start-date YYYYMMDD] [--end-date YYYYMMDD] [--folders DIR ...] [--no-recursive] [--skip-check]`（其中 `--folders` 不能与日期参数混用）。环境检查与实际写入均通过 `ExifWriter._resolve_exiftool()` 统一探测 `EXIFTOOL_PATH`、`PATH`、仓库内置 `installer/tools/exiftool.exe` 与 macOS Homebrew 路径。
 
 ---
 
@@ -260,6 +263,9 @@ web:
 
 ### 首次启动和配置修复
 
-没有 `config/settings.yaml` 时可打开设置页填写源目录与输出目录，默认只监听 `127.0.0.1`。配置不完整或格式错误时，处理接口会被阻止，数据库不会初始化。保存成功后重启服务使配置生效。
+没有 `config/settings.yaml` 时可打开设置页填写源目录与输出目录，默认只监听 `127.0.0.1`。配置不完整或格式错误时，处理接口会被阻止，数据库不会初始化。
+
+- **热生效与重启边界**：修改照片源目录、输出目录、模型与识别参数、设备或批大小后保存即热生效（无运行中任务且模型签名变更时会自动清理共享模型池），仅修改 `web.host`、`web.port` 或 `paths.db_path` 时需要重启服务。
+- **路径浏览与无桌面回退**：点击设置页“浏览”按钮时，在交互式 Windows 桌面下会置顶弹出系统目录/文件选择框；若运行在后台非交互会话、无图形桌面或弹窗异常环境，会自动切换为内置暗房网页目录浏览器（`GET /api/config/fs_list`），可直接浏览本地盘符、挂载 NAS 及常见扩展名文件。
 
 保存会校验启用的源目录、输出目录和端口，并采用原子替换。若现有 YAML 语法或字段结构损坏，请先手动修复该文件；设置页会显示错误，不会覆盖损坏文件。源照片目录暂不可访问时会告警，请检查 NAS 连接。

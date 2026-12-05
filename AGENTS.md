@@ -33,6 +33,13 @@ Pytest is the standard (`pytest.ini` enforces `--strict-markers`; coverage is ru
 - Use markers when relevant: `unit`, `integration`, `slow`, `packaging`.
 - Add/adjust tests with every behavior change, especially in path boundaries, DB transactions, culling/quarantine safety, and metadata flows.
 
+## Maintenance Invariants
+Keep these coupled boundaries in sync on every change:
+- **Settings fields**: Updating user-configurable settings requires updating `src/web/config_helpers.py`, `src/web/static/js/settings.js` (`buildInitialValues`, `renderAllForms`, `buildSavePayload.typeMap`), `config/settings.example.yaml`, `docs/user/configuration.md`, and `tests/test_web_config_helpers.py`.
+- **Static asset cache-busting**: When editing `src/web/static/js/*.js` or `css/*.css`, bump the `?v=...` query string in the Jinja template referencing it.
+- **Native DOM safety**: Never pass ternary `null` directly into native `Element.prototype.append()` (it renders `"null"`); prefer conditional `appendChild()` or `window.WS.el()` and avoid `innerHTML` XSS. Guarded by `tests/test_gallery_page_js.cjs`.
+- **SQLite, lazy `pandas`, ExifTool & lockfiles**: Route all SQLite connections/backups through `src/storage/sqlite_conn.py`; keep `pandas` lazily imported only inside `src/metadata/legacy_ioc_importer.py` (`tests/test_metadata_repositories.py`); resolve ExifTool via `ExifWriter._resolve_exiftool()` cleanly in both runtime and `src/utils/env_check.py`; never modify `pyproject.toml` without `uv` to regenerate `uv.lock` and `installer/locks/` (`tests/packaging/test_installer_lock.py`).
+
 ## Commit & Pull Request Guidelines
 Follow the existing commit style seen in history: scoped, short prefixes such as `修复:`, `功能:`, `优化:`, `配置:`, `工具:` plus a concise summary.
 

@@ -40,7 +40,7 @@ paths:
   model_cache_dir: "data/models"
 
 processing:
-  # 硬件设备: cuda (NVIDIA 显卡), cpu, 或 auto (自动检测)
+  # 硬件设备: auto (自动检测 CUDA / Apple Silicon MPS), cuda, mps, 或 cpu
   device: "auto"
 
   # YOLO 检测模型 (用于找鸟)
@@ -91,8 +91,8 @@ recognition:
   local:
     # 选项: bioclip, bioclip-2 (推荐), bioclip-2.5-vith14 (实验，约 4GB 权重)
     model_type: "bioclip-2"
-    batch_size: 512            # 预留字段；当前文本编码固定为 512，修改此项无效
-    inference_batch_size: 16   # 已读取但尚未用于切分批次，不能靠调小此值降低显存
+    batch_size: 512            # 文本编码批大小：CUDA 最高按此值分批，MPS 默认 256，CPU 自动封顶 64
+    inference_batch_size: 16   # 单次图像前向推理批大小；显存或内存不足时可调小
 
 web:
   # Web 服务器监听地址 (推荐仅监听本机 127.0.0.1)

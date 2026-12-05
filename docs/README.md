@@ -9,6 +9,7 @@
 | 用途 | 文档 |
 | --- | --- |
 | 安装、启动、首次处理、排错 | [安装与使用](user/getting-started.md) |
+| macOS 安装、MPS 加速与排错 | [macOS 部署与使用](user/macos.md) |
 | 配置字段、路径与写回行为 | [配置指南](user/configuration.md) |
 | JPEG 分组选片、模式及人工标记 | [选片使用说明](user/culling.md) |
 | 网络照片目录 | [NAS 设置](user/nas.md) |

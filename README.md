@@ -26,7 +26,7 @@ uv sync --locked --extra cpu
 .\.venv\Scripts\Activate.ps1
 ```
 
-无配置文件也可直接启动 `python src/web/app.py --host 127.0.0.1 --port 8000`，首次访问 `http://127.0.0.1:8000` 会进入设置页，完成配置保存即可热生效（修改端口或数据库路径时重启生效）。首次使用、名录导入和 Linux/macOS 规划见 [安装与使用](docs/user/getting-started.md)。
+无配置文件也可直接启动 `python src/web/app.py --host 127.0.0.1 --port 8000`，首次访问 `http://127.0.0.1:8000` 会进入设置页，完成配置保存即可热生效（修改端口或数据库路径时重启生效）。首次使用、名录导入见 [安装与使用](docs/user/getting-started.md)，macOS Apple Silicon (MPS) 部署见 [macOS 部署指南](docs/user/macos.md)。
 
 `paths.output.write_back_to_source`（默认 `false`）统一约束自动流水线与人工校对是否写回原图元数据；首次验证建议使用照片副本。当前 Web 工具面向本机/可信环境，默认监听 `127.0.0.1`。
 

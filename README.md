@@ -1,11 +1,14 @@
 # WingScribe（飞羽志）
 
+**简体中文** | [English](README.en.md)
+
 面向鸟类摄影的本地照片识别与整理工具：扫描照片目录，检测和裁切鸟体，识别物种，写入元数据，并通过 Web 图库进行人工校对。
 
-这是一个个人开源项目。[文档总览](docs/README.md) · [安装与使用](docs/user/getting-started.md) · [配置](docs/user/configuration.md) · [项目状态与路线图](docs/development/status.md)
+这是一个个人开源项目。[3.0.0 发布说明](docs/releases/3.0.0.md) · [从 2.3.1 升级](docs/user/upgrade-3.md) · [文档总览](docs/README.md) · [安装与使用](docs/user/getting-started.md) · [配置](docs/user/configuration.md) · [项目状态与路线图](docs/development/status.md)
 
 ## 当前能力
 
+- JPEG 连拍自动分组，支持辅助比较、每组最多三张推荐、手动标记及预览后隔离恢复。
 - 按日期或目录扫描、YOLO 检测、裁切和可配置质量检查。
 - 本地 BioCLIP2（支持 BioCLIP v1 / BioCLIP 2.5 实验选项）与懂鸟 API 识别、Top-K 候选、AviList v2025b 分类及人工确认记录。
 - JPEG 连拍分组选片与同来源可恢复隔离。
@@ -23,7 +26,7 @@ uv sync --locked --extra cpu
 .\.venv\Scripts\Activate.ps1
 ```
 
-无配置文件也可直接启动 `python src/web/app.py --host 127.0.0.1 --port 8000`，首次访问 `http://127.0.0.1:8000` 会进入设置页，完成配置保存后重启即可使用。首次使用、名录导入和 Linux/macOS 规划见 [安装与使用](docs/user/getting-started.md)。
+无配置文件也可直接启动 `python src/web/app.py --host 127.0.0.1 --port 8000`，首次访问 `http://127.0.0.1:8000` 会进入设置页，完成配置保存即可热生效（修改端口或数据库路径时重启生效）。首次使用、名录导入和 Linux/macOS 规划见 [安装与使用](docs/user/getting-started.md)。
 
 `paths.output.write_back_to_source`（默认 `false`）统一约束自动流水线与人工校对是否写回原图元数据；首次验证建议使用照片副本。当前 Web 工具面向本机/可信环境，默认监听 `127.0.0.1`。
 

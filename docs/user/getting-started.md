@@ -2,6 +2,8 @@
 
 所有源码命令从仓库根目录执行。使用 Python 3.11/3.12；Windows 安装包内置 Python，无需另建虚拟环境。
 
+旧版用户请先阅读[3.0.0 升级指南](upgrade-3.md)。
+
 ## Windows 安装包
 
 从 [项目发布页](https://github.com/jiangyuyi/wingscribe/releases) 选择 `WingScribe-Setup-CPU-<版本>.exe` 或 `WingScribe-Setup-GPU-<版本>.exe`。GPU 包包含 CUDA 12.8 版 PyTorch，面向 NVIDIA CUDA 显卡；实际兼容性需结合驱动和 [发布验收](../development/release-checklist.md) 检查。
@@ -21,7 +23,7 @@ uv sync --locked --extra cpu
 
 先安装 uv。NVIDIA GPU 可选择 `uv sync --locked --extra cu128`；本机已准备的 CPU/GPU 环境及启动方式见 [环境说明](../development/environment.md)。Linux 激活环境使用 `source .venv/bin/activate`。当前锁文件只覆盖 Windows/Linux，macOS 尚未验证。
 
-首次启动时无需预先准备 `config/settings.yaml`：直接执行 `python src/web/app.py --host 127.0.0.1 --port 8000` 并访问 `http://127.0.0.1:8000`，程序会自动展示设置页（默认只监听 `127.0.0.1`），填好源目录与输出目录保存后重启即可。若提前从 `config/settings.example.yaml` 复制配置，请按 [配置指南](configuration.md) 填入合法绝对路径，切勿覆盖已有配置。
+首次启动时无需预先准备 `config/settings.yaml`：直接执行 `python src/web/app.py --host 127.0.0.1 --port 8000` 并访问 `http://127.0.0.1:8000`，程序会自动展示设置页（默认只监听 `127.0.0.1`），填好源目录与输出目录保存即可热生效（仅修改监听地址、端口或数据库路径时需要重启）。若提前从 `config/settings.example.yaml` 复制配置，请按 [配置指南](configuration.md) 填入合法绝对路径，切勿覆盖已有配置。
 
 > **跨平台提示**：当前安装包与锁定环境覆盖 Windows / Linux；**macOS 部署支持已列入后续路线**（见 [项目状态](../development/status.md)），目前可在 macOS 上参照 Python 3.11/3.12 + `uv` + Homebrew `exiftool` 自行源码试运行。
 
@@ -44,7 +46,7 @@ CPU/GPU 安装器均需要 Microsoft Visual C++ x64 v14 运行库。本次干净
 
 `paths.output.write_back_to_source`（默认 `false`）统一控制自动流水线与人工校对是否将元数据写回原始照片。
 
-命令行批处理（按当前 `config/settings.yaml` 全量/增量扫描）：
+命令行批处理（按当前 `config/settings.yaml` 全量/增量扫描；如需指定日期范围请在管理页 `/admin` 操作）：
 
 ```powershell
 python src/pipeline_runner.py

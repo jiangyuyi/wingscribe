@@ -1,16 +1,27 @@
+import hashlib
+import json
+import logging
 import os
-import torch
+import re
+import tempfile
 import threading
+import time
+import torch
 from pathlib import Path
 from PIL import Image
 from .bioclip_base import BirdRecognizer
 from .model_registry import get_model_spec
 from typing import List, Dict, Any
-import logging
 
 # Lazy import open_clip - will be imported after environment variables are set
 _open_clip = None
 MODEL_ROOT = Path(__file__).resolve().parents[2] / "data/models"
+TEXT_PROMPT_TEMPLATE = "a photo of {label}, a type of bird."
+TEXT_CACHE_VERSION = 1
+
+
+class RecognitionCancelledError(Exception):
+    """Raised when local recognition or label encoding is stopped cooperatively."""
 
 
 def _get_process_rss_mb() -> float:
@@ -87,9 +98,21 @@ def _check_cuda_stable(max_retries: int = 3) -> bool:
     return False
 
 class LocalBirdRecognizer(BirdRecognizer):
-    def __init__(self, model_name: str = "bioclip", device: str = None, hf_mirror: str = None):
+    def __init__(
+        self,
+        model_name: str = "bioclip",
+        device: str = None,
+        hf_mirror: str = None,
+        *,
+        text_batch_size: int | None = None,
+        text_cache_dir: str | Path | None = None,
+        stop_checker=None,
+    ):
         self._memory_profile_enabled = os.getenv("WINGSCRIBE_PROFILE_MEMORY") == "1"
         self._text_features_lock = threading.Lock()
+        self.text_batch_size = text_batch_size
+        self.text_cache_dir = Path(text_cache_dir) if text_cache_dir else (MODEL_ROOT / "text_cache")
+        self.stop_checker = stop_checker
         # Set HuggingFace mirror if provided
         if hf_mirror:
             os.environ['HF_ENDPOINT'] = hf_mirror
@@ -128,6 +151,11 @@ class LocalBirdRecognizer(BirdRecognizer):
             )
 
         logging.info(f"Loading {model_name} ({self.model_id}) on {self.device}...")
+        if self.device == "cpu":
+            logging.info(
+                "Local recognizer is running on CPU; first-time text encoding of full species "
+                "labels may take several minutes and will be cached to disk for future runs."
+            )
 
         self.cached_labels = None
         self.cached_text_features = None
@@ -276,6 +304,62 @@ class LocalBirdRecognizer(BirdRecognizer):
         logging.info("Model loaded successfully.")
         self._log_memory("after_model_load")
 
+    def _text_cache_path(self, candidate_labels: List[str]) -> Path | None:
+        cache_dir = getattr(self, "text_cache_dir", None)
+        model_id = getattr(self, "model_id", None)
+        if not cache_dir or not model_id:
+            return None
+        spec = getattr(self, "model_spec", None)
+        arch = spec.architecture if spec is not None else ""
+        slug_raw = getattr(self, "model_type_slug", None) or "bioclip"
+        slug = re.sub(r"[^a-zA-Z0-9._-]+", "_", str(slug_raw))
+        payload = json.dumps(
+            [TEXT_CACHE_VERSION, model_id, arch, TEXT_PROMPT_TEMPLATE, list(candidate_labels)],
+            ensure_ascii=False,
+        )
+        digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()[:24]
+        return Path(cache_dir) / f"{slug}_{digest}.pt"
+
+    def _load_text_features_from_disk(self, candidate_labels: List[str]) -> torch.Tensor | None:
+        cache_path = self._text_cache_path(candidate_labels)
+        if cache_path is None or not cache_path.is_file():
+            return None
+        try:
+            try:
+                tensor = torch.load(cache_path, map_location="cpu", weights_only=True)
+            except TypeError:
+                tensor = torch.load(cache_path, map_location="cpu")
+            if not isinstance(tensor, torch.Tensor) or tensor.ndim != 2 or tensor.shape[0] != len(candidate_labels):
+                raise ValueError("Invalid cached text feature tensor shape")
+            target_dtype = torch.float16 if "cuda" in str(self.device) else torch.float32
+            return tensor.to(device=self.device, dtype=target_dtype)
+        except Exception as exc:
+            logging.warning(f"Ignoring unusable text feature cache {cache_path.name}: {exc}")
+            return None
+
+    def _save_text_features_to_disk(self, candidate_labels: List[str], features: torch.Tensor) -> None:
+        cache_path = self._text_cache_path(candidate_labels)
+        if cache_path is None:
+            return
+        temp_path = None
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            cpu_half = features.detach().to(device="cpu", dtype=torch.float16)
+            fd, temp_name = tempfile.mkstemp(prefix=f"{cache_path.stem}_", suffix=".tmp", dir=str(cache_path.parent))
+            os.close(fd)
+            temp_path = Path(temp_name)
+            torch.save(cpu_half, temp_path)
+            os.replace(temp_path, cache_path)
+            temp_path = None
+            logging.info(f"Saved text features disk cache: {cache_path}")
+        except Exception as exc:
+            logging.warning(f"Failed to persist text features cache {cache_path}: {exc}")
+            if temp_path is not None and temp_path.exists():
+                try:
+                    temp_path.unlink()
+                except OSError:
+                    pass
+
     def _get_text_features(self, candidate_labels):
         # Check if cache is valid
         if self.cached_labels == candidate_labels and self.cached_text_features is not None:
@@ -290,33 +374,76 @@ class LocalBirdRecognizer(BirdRecognizer):
                 logging.debug("Text features cache hit after lock acquisition.")
                 return self.cached_text_features
 
+            disk_t0 = time.monotonic()
+            disk_features = self._load_text_features_from_disk(candidate_labels)
+            if disk_features is not None:
+                self.cached_labels = list(candidate_labels)
+                self.cached_text_features = disk_features
+                logging.info(
+                    f"Loaded {len(candidate_labels)} cached text labels from disk "
+                    f"in {time.monotonic() - disk_t0:.2f}s."
+                )
+                return disk_features
+
             logging.info(f"Cache miss. Encoding {len(candidate_labels)} text labels (this may take a moment)...")
             self._log_memory(f"before_text_encode labels={len(candidate_labels)}")
 
-            prompted_labels = [f"a photo of {label}, a type of bird." for label in candidate_labels]
-            tokens = self.tokenizer(prompted_labels) # CPU tensor first
+            prompted_labels = [TEXT_PROMPT_TEMPLATE.format(label=label) for label in candidate_labels]
+            tokens = self.tokenizer(prompted_labels)  # CPU tensor first
 
-            # Batch processing to avoid OOM
-            batch_size = 512 # Conservative batch size
+            configured_batch = getattr(self, "text_batch_size", None)
+            if "cuda" in str(self.device):
+                batch_size = max(1, int(configured_batch or 512))
+            else:
+                batch_size = max(1, min(int(configured_batch or 64), 64))
+
             text_features_list = []
+            device_type = "cuda" if "cuda" in str(self.device) else "cpu"
+            total_labels = len(tokens)
+            total_batches = max(1, (total_labels + batch_size - 1) // batch_size)
+            log_every_batches = 1 if total_batches <= 10 else max(1, total_batches // 20)
+            stop_checker = getattr(self, "stop_checker", None)
+            encode_t0 = time.monotonic()
+            last_log_t = encode_t0
 
-            device_type = 'cuda' if 'cuda' in self.device else 'cpu'
+            with torch.no_grad(), torch.amp.autocast(device_type=device_type, enabled=(device_type == "cuda")):
+                for batch_idx, i in enumerate(range(0, total_labels, batch_size), start=1):
+                    if callable(stop_checker) and stop_checker():
+                        logging.info("Text label encoding stopped by user request.")
+                        raise RecognitionCancelledError("Text label encoding cancelled by stop request")
 
-            with torch.no_grad(), torch.amp.autocast(device_type=device_type, enabled=(device_type == 'cuda')):
-                for i in range(0, len(tokens), batch_size):
                     batch_tokens = tokens[i : i + batch_size].to(self.device)
                     batch_features = self.model.encode_text(batch_tokens)
                     # Normalize immediately to save memory and prep for cosine sim
-                    batch_features /= batch_features.norm(dim=-1, keepdim=True)
+                    batch_features = batch_features / batch_features.norm(dim=-1, keepdim=True)
                     text_features_list.append(batch_features)
+
+                    now = time.monotonic()
+                    done = min(i + len(batch_tokens), total_labels)
+                    if (
+                        batch_idx == 1
+                        or batch_idx == total_batches
+                        or batch_idx % log_every_batches == 0
+                        or (now - last_log_t) >= 5.0
+                    ):
+                        elapsed = now - encode_t0
+                        rate = done / elapsed if elapsed > 0 else 0.0
+                        eta = ((total_labels - done) / rate) if rate > 0 else 0.0
+                        pct = (done / total_labels * 100.0) if total_labels > 0 else 100.0
+                        logging.info(
+                            f"Encoding text labels: {done}/{total_labels} "
+                            f"({pct:.1f}%, {elapsed:.1f}s elapsed, ~{eta:.0f}s remaining)"
+                        )
+                        last_log_t = now
 
             # Concatenate all features
             all_text_features = torch.cat(text_features_list, dim=0)
 
-            # Update Cache
-            self.cached_labels = candidate_labels
+            # Update disk + memory cache
+            self._save_text_features_to_disk(candidate_labels, all_text_features)
+            self.cached_labels = list(candidate_labels)
             self.cached_text_features = all_text_features
-            logging.info("Text features encoded and cached.")
+            logging.info(f"Text features encoded and cached ({time.monotonic() - encode_t0:.1f}s).")
             self._log_memory(f"after_text_encode labels={len(candidate_labels)}")
 
             return all_text_features

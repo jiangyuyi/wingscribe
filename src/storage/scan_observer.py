@@ -5,6 +5,8 @@ import sqlite3
 from pathlib import Path
 from uuid import uuid4
 
+from src.recognition.inference_local import RecognitionCancelledError
+
 
 def _read_culling_decision(catalogue, version_id: str) -> str | None:
     try:
@@ -127,6 +129,13 @@ def observe_image(
         final = path.stat()
         if (after.st_size, after.st_mtime_ns) != (final.st_size, final.st_mtime_ns):
             raise RuntimeError('Source changed during processing')
+    except RecognitionCancelledError:
+        with catalogue.transaction() as tx:
+            tx.record_observation(asset, key, outcome='skipped', version_id=version,
+                                  reason='stopped_during_encoding')
+        if session and item_id:
+            session.finish_item(item_id, 'skipped', reason='stopped_during_encoding')
+        return
     except Exception as exc:
         if version is None and isinstance(exc, OSError):
             with catalogue.transaction() as tx:

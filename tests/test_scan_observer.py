@@ -471,3 +471,20 @@ def test_partial_multibird_archive_recovers_without_duplicate_outputs(setup, mon
         assert all(d['output_path'] for d in p.catalogue.list_detections(rows(p, 'analysis_runs')[-1]['id']))
     finally:
         store.close()
+
+
+def test_recognition_cancelled_during_encoding_records_skipped(setup):
+    from src.recognition.inference_local import RecognitionCancelledError
+
+    p, provider, entry = setup
+    p._detector.detect.return_value = [([0, 0, 16, 16], 0.9)]
+    p.recognizer.predict_batch = lambda *args, **kwargs: (_ for _ in ()).throw(
+        RecognitionCancelledError('stopped during encoding')
+    )
+
+    p.process_image(provider, entry, {})
+
+    obs = rows(p, 'asset_observations')
+    assert len(obs) == 1
+    assert obs[0]['outcome'] == 'skipped'
+    assert obs[0]['reason'] == 'stopped_during_encoding'

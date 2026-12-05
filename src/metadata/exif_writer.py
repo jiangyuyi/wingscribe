@@ -6,6 +6,9 @@ import os
 from pathlib import Path
 from typing import List, Dict, Any
 
+APP_ROOT = Path(__file__).resolve().parents[2]
+
+
 class ExifWriter:
     def __init__(self, exiftool_path: str = "exiftool"):
         """
@@ -20,12 +23,12 @@ class ExifWriter:
         Priority:
         1) explicit EXIFTOOL_PATH env var
         2) configured exiftool_path (absolute path or command in PATH)
-        3) bundled tools/exiftool.exe under app root
+        3) bundled tools/exiftool.exe (installer layout) or installer/tools/exiftool.exe (repo layout)
         """
         env_path = os.getenv("EXIFTOOL_PATH", "").strip()
         if env_path:
             p = Path(env_path)
-            if p.exists():
+            if p.is_file():
                 return str(p)
             which_env = shutil.which(env_path)
             if which_env:
@@ -34,17 +37,19 @@ class ExifWriter:
         # User-provided path or command name
         cfg_path = self.exiftool_path
         p = Path(cfg_path)
-        if p.exists():
+        if p.is_file():
             return str(p)
         which_cfg = shutil.which(cfg_path)
         if which_cfg:
             return which_cfg
 
-        # Bundled path in installer layout: {app_root}/tools/exiftool.exe
-        app_root = Path(__file__).resolve().parents[2]
-        bundled = app_root / "tools" / "exiftool.exe"
-        if bundled.exists():
-            return str(bundled)
+        # Bundled paths: packaged ({app_root}/tools/exiftool.exe) or dev repo ({app_root}/installer/tools/exiftool.exe)
+        for bundled in (
+            APP_ROOT / "tools" / "exiftool.exe",
+            APP_ROOT / "installer" / "tools" / "exiftool.exe",
+        ):
+            if bundled.is_file():
+                return str(bundled)
 
         return None
 

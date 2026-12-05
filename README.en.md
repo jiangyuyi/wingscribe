@@ -4,7 +4,7 @@
 
 WingScribe helps bird photographers work through a shoot on their own computer. It detects birds, crops images, suggests species, writes metadata, and organizes the results in a searchable dark-studio gallery. You can also compare bursts at full resolution, send keepers directly into recognition and archiving, and move rejected JPEGs into a recoverable quarantine.
 
-[Download WingScribe 3.0.2](https://github.com/jiangyuyi/wingscribe/releases/tag/v3.0.2) · [English user guide](docs/en/guide.md) · [Upgrading from 2.3.1 / 3.0.x](docs/en/guide.md#upgrade-from-231-or-30x)
+[Download WingScribe 4.0.0](https://github.com/jiangyuyi/wingscribe/releases/tag/v4.0.0) · [English user guide](docs/en/guide.md) · [Upgrading from 2.3.1 / 3.0.x](docs/en/guide.md#upgrade-from-231-or-30x)
 
 ## First run on Windows
 

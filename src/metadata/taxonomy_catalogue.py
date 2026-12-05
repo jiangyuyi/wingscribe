@@ -6,6 +6,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from .avilist import DEFAULT_CATALOGUE, FIELDS, load_catalogue, validate_species
+from src.storage.sqlite_conn import backup_sqlite
 
 
 def current_release(conn: sqlite3.Connection) -> dict | None:
@@ -48,19 +49,11 @@ def replace_catalogue(manager, rows: list[dict], manifest: dict, backup_dir: Pat
                 if manager.db_path != ":memory:":
                     if backup_dir is None:
                         raise ValueError("A backup directory is required for an existing database")
-                    backup_dir = Path(backup_dir)
-                    backup_dir.mkdir(parents=True, exist_ok=True)
                     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-                    backup_path = backup_dir / f"before-avilist-{stamp}-{uuid4().hex[:8]}.db"
-                    source = sqlite3.connect(Path(manager.db_path).resolve().as_uri() + "?mode=ro", uri=True)
-                    target = sqlite3.connect(backup_path)
-                    try:
-                        source.backup(target)
-                        if target.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
-                            raise RuntimeError("Backup integrity check failed")
-                    finally:
-                        target.close()
-                        source.close()
+                    backup_path = backup_sqlite(
+                        manager.db_path,
+                        Path(backup_dir) / f"before-avilist-{stamp}-{uuid4().hex[:8]}.db",
+                    )
             active_names = {row["scientific_name"] for row in rows}
             review = [
                 {"legacy_name": row["scientific_name"],

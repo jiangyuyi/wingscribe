@@ -1,5 +1,6 @@
 import os
 import sys
+import argparse
 import yaml
 import logging
 import hashlib
@@ -120,7 +121,7 @@ class SmartScanner:
 
 
 class WingScribePipeline:
-    def __init__(self, config_path: str = "config/settings.yaml", init_timeout: int = 120, config_override: dict = None):
+    def __init__(self, config_path: str = "config/settings.yaml", init_timeout: int = 120, config_override: dict = None, model_pool=None):
         """
         Initialize the pipeline.
 
@@ -194,6 +195,7 @@ class WingScribePipeline:
             self._stop_checker = None
 
             # Lazy load detector with timeout protection
+            self.model_pool = model_pool
             self._detector = None
             self._detector_loaded = False
             self._detector_lock = threading.Lock()
@@ -292,12 +294,23 @@ class WingScribePipeline:
                         signal.alarm(self._init_timeout)
 
                     try:
-                        logging.info(f"Loading YOLO model: {self.config['processing']['yolo_model']}")
-                        self._detector = BirdDetector(
-                            self.config['processing']['yolo_model'],
-                            self.config['processing']['confidence_threshold'],
-                            device=self.device
-                        )
+                        model_path = self.config['processing']['yolo_model']
+                        conf = self.config['processing']['confidence_threshold']
+                        logging.info(f"Loading YOLO model: {model_path}")
+                        pool = getattr(self, 'model_pool', None)
+                        if pool is not None:
+                            self._detector = pool.get_detector(
+                                model_path,
+                                confidence=conf,
+                                device=self.device,
+                                factory=BirdDetector,
+                            )
+                        else:
+                            self._detector = BirdDetector(
+                                model_path,
+                                conf,
+                                device=self.device
+                            )
                         self._detector_loaded = True
                         logging.info("YOLO model loaded successfully")
                     except TimeoutError:
@@ -396,12 +409,24 @@ class WingScribePipeline:
             cache_dir_path = Path(model_cache_dir)
             if not cache_dir_path.is_absolute():
                 cache_dir_path = Path(PROJECT_ROOT) / cache_dir_path
-            self.recognizer = LocalBirdRecognizer(
-                model_name=conf.get('model_type', 'bioclip-2'),
-                device=self.device,
-                hf_mirror=hf_mirror,
-            )
+            model_type = conf.get('model_type', 'bioclip-2')
+            pool = getattr(self, 'model_pool', None)
+            if pool is not None:
+                self.recognizer = pool.get_recognizer(
+                    model_type,
+                    device=self.device,
+                    hf_mirror=hf_mirror,
+                    text_cache_dir=cache_dir_path / 'text_cache',
+                    factory=LocalBirdRecognizer,
+                )
+            else:
+                self.recognizer = LocalBirdRecognizer(
+                    model_name=model_type,
+                    device=self.device,
+                    hf_mirror=hf_mirror,
+                )
             self.recognizer.text_batch_size = conf.get('batch_size')
+            self.recognizer.image_batch_size = getattr(self, 'inference_batch_size', 16)
             self.recognizer.text_cache_dir = cache_dir_path / 'text_cache'
             self.recognizer.stop_checker = self._should_stop
         elif mode == 'dongniao':
@@ -421,30 +446,45 @@ class WingScribePipeline:
             return
 
         try:
-            image_paths = [item['crop_path'] for item in items]
             top_k = self.config.get('recognition', {}).get('top_k', 5)
-            self._log_memory(f"before_recognize_batch items={len(items)} labels={len(candidate_labels)}")
-
-            lock = getattr(self, '_recognizer_inference_lock', None)
-            with (lock if lock is not None else nullcontext()):
-                if hasattr(self.recognizer, 'predict_batch'):
-                    batch_results = self.recognizer.predict_batch(image_paths, candidate_labels, top_k=top_k)
-                else:
-                    batch_results = [
-                        self.recognizer.predict(p, candidate_labels, top_k=top_k)
-                        for p in image_paths
-                    ]
-            self._log_memory(f"after_recognize_batch items={len(items)} labels={len(candidate_labels)}")
-
             alt_threshold = self.config.get('recognition', {}).get('alternatives_threshold', 70)
             low_conf_threshold = self.config.get('recognition', {}).get('low_confidence_threshold', 60)
 
-            if len(batch_results) != len(items) or any(not results for results in batch_results):
-                raise RuntimeError('Recognition returned incomplete results')
-            for item, results in zip(items, batch_results):
-                if 'catalogue_detection' in item:
-                    item['catalogue_detection']['result']['candidates'] = results
-                self._archive_item(item, results, alt_threshold, low_conf_threshold)
+            raw_chunk = getattr(self, 'inference_batch_size', None)
+            if raw_chunk is None:
+                raw_chunk = self.config.get('recognition', {}).get('local', {}).get('inference_batch_size')
+            chunk_size = max(1, int(raw_chunk or 16))
+
+            self._log_memory(
+                f"before_recognize_batch items={len(items)} chunk_size={chunk_size} labels={len(candidate_labels)}"
+            )
+
+            for offset in range(0, len(items), chunk_size):
+                if self._should_stop():
+                    raise RecognitionCancelledError("Pipeline stopped during batch recognition")
+
+                chunk = items[offset : offset + chunk_size]
+                image_paths = [item['crop_path'] for item in chunk]
+
+                lock = getattr(self, '_recognizer_inference_lock', None)
+                with (lock if lock is not None else nullcontext()):
+                    if hasattr(self.recognizer, 'predict_batch'):
+                        batch_results = self.recognizer.predict_batch(image_paths, candidate_labels, top_k=top_k)
+                    else:
+                        batch_results = [
+                            self.recognizer.predict(p, candidate_labels, top_k=top_k)
+                            for p in image_paths
+                        ]
+
+                if len(batch_results) != len(chunk) or any(not results for results in batch_results):
+                    raise RuntimeError('Recognition returned incomplete results')
+
+                for item, results in zip(chunk, batch_results):
+                    if 'catalogue_detection' in item:
+                        item['catalogue_detection']['result']['candidates'] = results
+                    self._archive_item(item, results, alt_threshold, low_conf_threshold)
+
+            self._log_memory(f"after_recognize_batch items={len(items)} labels={len(candidate_labels)}")
         except RecognitionCancelledError:
             for item in items:
                 try: os.remove(item['crop_path'])
@@ -696,7 +736,14 @@ class WingScribePipeline:
             detections = [(list(box), float(score)) for box, score in precomputed_detections]
         else:
             try:
-                detections = self.detector.detect(local_source_path)
+                det = self.detector
+                if isinstance(det, BirdDetector):
+                    detections = det.detect(
+                        local_source_path,
+                        confidence=self.config['processing']['confidence_threshold'],
+                    )
+                else:
+                    detections = det.detect(local_source_path)
             except Exception as e:
                 logging.error(f"Detection failed for {entry.name}: {e}")
                 raise
@@ -1419,13 +1466,53 @@ class WingScribePipeline:
             logging.warning(f"Error scanning folder {folder_path}: {e}")
             raise
 
-if __name__ == "__main__":
-    config_path = "config/settings.yaml"
-    config = load_config(config_path)
-    
-    if not check_system_dependencies(config):
+def _parse_yyyymmdd(value: str) -> str:
+    if len(value) != 8 or not value.isdigit():
+        raise argparse.ArgumentTypeError(f"Expected date in YYYYMMDD format, got: {value!r}")
+    try:
+        datetime.strptime(value, "%Y%m%d")
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"Invalid calendar date {value!r}: {exc}") from exc
+    return value
+
+
+def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="WingScribe Batch Bird Processing Pipeline")
+    parser.add_argument("--config", default="config/settings.yaml", help="Path to settings YAML file")
+    parser.add_argument("--start-date", type=_parse_yyyymmdd, default=None, help="Filter start date (YYYYMMDD)")
+    parser.add_argument("--end-date", type=_parse_yyyymmdd, default=None, help="Filter end date (YYYYMMDD)")
+    parser.add_argument("--folders", nargs="+", default=None, help="Run only on specific folder path(s)")
+    parser.add_argument("--no-recursive", action="store_true", help="Disable recursive scanning for --folders")
+    parser.add_argument("--skip-check", action="store_true", help="Skip pre-run system dependency checks")
+    args = parser.parse_args(argv)
+
+    if args.folders and (args.start_date or args.end_date):
+        parser.error("--folders cannot be combined with --start-date or --end-date")
+    if args.start_date and args.end_date and args.start_date > args.end_date:
+        parser.error("--start-date must not be after --end-date")
+    return args
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_cli_args(argv)
+    config = load_config(args.config)
+
+    if not args.skip_check and not check_system_dependencies(config):
         logging.error("System check failed. Please fix the issues above and restart.")
-        sys.exit(1)
-        
-    runner = WingScribePipeline(config_path)
-    runner.run()
+        return 1
+
+    runner = WingScribePipeline(args.config)
+    try:
+        if args.folders:
+            resolved_folders = [str(Path(folder).resolve()) for folder in args.folders]
+            runner.run_by_folders(resolved_folders, recursive=not args.no_recursive)
+        else:
+            runner.run(start_date=args.start_date, end_date=args.end_date)
+    finally:
+        if getattr(runner, "db", None) is not None:
+            runner.db.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

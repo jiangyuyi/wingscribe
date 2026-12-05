@@ -97,6 +97,28 @@ def _check_cuda_stable(max_retries: int = 3) -> bool:
 
     return False
 
+
+def _check_mps_stable(max_retries: int = 2) -> bool:
+    """Check if Apple Silicon MPS backend is actually usable."""
+    mps_backend = getattr(torch.backends, "mps", None)
+    if not (mps_backend and mps_backend.is_available()):
+        return False
+
+    for attempt in range(max_retries):
+        try:
+            test_tensor = torch.zeros(1, device="mps")
+            _ = test_tensor + 1
+            if hasattr(torch, "mps") and hasattr(torch.mps, "synchronize"):
+                torch.mps.synchronize()
+            del test_tensor
+            return True
+        except Exception as exc:
+            logging.warning(f"MPS stability check failed (attempt {attempt + 1}/{max_retries}): {exc}")
+            time.sleep(0.05)
+
+    return False
+
+
 class LocalBirdRecognizer(BirdRecognizer):
     def __init__(
         self,
@@ -105,12 +127,14 @@ class LocalBirdRecognizer(BirdRecognizer):
         hf_mirror: str = None,
         *,
         text_batch_size: int | None = None,
+        image_batch_size: int | None = None,
         text_cache_dir: str | Path | None = None,
         stop_checker=None,
     ):
         self._memory_profile_enabled = os.getenv("WINGSCRIBE_PROFILE_MEMORY") == "1"
         self._text_features_lock = threading.Lock()
         self.text_batch_size = text_batch_size
+        self.image_batch_size = image_batch_size
         self.text_cache_dir = Path(text_cache_dir) if text_cache_dir else (MODEL_ROOT / "text_cache")
         self.stop_checker = stop_checker
         # Set HuggingFace mirror if provided
@@ -122,18 +146,27 @@ class LocalBirdRecognizer(BirdRecognizer):
             logging.info(f"Using HuggingFace mirror: {hf_mirror}")
 
         if device is None or device == "auto":
-            # First check basic availability
+            # First check CUDA, then Apple Silicon MPS, then CPU.
             if torch.cuda.is_available():
-                # Then verify CUDA is actually stable
                 if _check_cuda_stable():
                     self.device = "cuda"
+                elif _check_mps_stable():
+                    logging.warning("CUDA available but not stable, falling back to MPS")
+                    self.device = "mps"
                 else:
                     logging.warning("CUDA available but not stable, falling back to CPU")
                     self.device = "cpu"
+            elif _check_mps_stable():
+                self.device = "mps"
             else:
                 self.device = "cpu"
         else:
             self.device = device
+            if self.device == "mps" and not (
+                getattr(torch.backends, "mps", None) and torch.backends.mps.is_available()
+            ):
+                logging.warning("MPS requested but unavailable, falling back to CPU")
+                self.device = "cpu"
 
         self.model_spec = get_model_spec(model_name)
         self.model_id = self.model_spec.hub_model_id
@@ -160,8 +193,9 @@ class LocalBirdRecognizer(BirdRecognizer):
         try:
             self._load_model()
         except RuntimeError as e:
-            if "CUDA" in str(e) and self.device != "cpu":
-                logging.warning(f"CUDA initialization failed: {e}. Falling back to CPU.")
+            err = str(e)
+            if ("CUDA" in err or "MPS" in err) and self.device != "cpu":
+                logging.warning(f"{self.device.upper()} initialization failed: {e}. Falling back to CPU.")
                 self.device = "cpu"
                 self._load_model()
             else:
@@ -435,6 +469,8 @@ class LocalBirdRecognizer(BirdRecognizer):
             configured_batch = getattr(self, "text_batch_size", None)
             if "cuda" in str(self.device):
                 batch_size = max(1, int(configured_batch or 512))
+            elif "mps" in str(self.device):
+                batch_size = max(1, int(configured_batch or 256))
             else:
                 batch_size = max(1, min(int(configured_batch or 64), 64))
 
@@ -489,21 +525,35 @@ class LocalBirdRecognizer(BirdRecognizer):
 
             return all_text_features
 
-    def predict_batch(self, image_paths: List[str], candidate_labels: List[str], top_k: int = 5) -> List[List[Dict[str, Any]]]:
+    def predict_batch(
+        self,
+        image_paths: List[str],
+        candidate_labels: List[str],
+        top_k: int = 5,
+        batch_size: int | None = None,
+    ) -> List[List[Dict[str, Any]]]:
         """
         Predict a batch of images.
         Returns a list of result lists (one result list per image).
         """
         if not candidate_labels:
             return [[] for _ in image_paths]
-            
+
+        def _invoke():
+            if batch_size is None:
+                return self._do_predict_batch(image_paths, candidate_labels, top_k)
+            return self._do_predict_batch(image_paths, candidate_labels, top_k, batch_size=batch_size)
+
         try:
-            return self._do_predict_batch(image_paths, candidate_labels, top_k)
+            return _invoke()
+        except RecognitionCancelledError:
+            raise
         except RuntimeError as e:
-            if "CUDA" in str(e) and self.device != "cpu":
-                logging.warning(f"CUDA batch prediction failed: {e}. Falling back to CPU.")
+            err = str(e)
+            if ("CUDA" in err or "MPS" in err) and self.device != "cpu":
+                logging.warning(f"{self.device.upper()} batch prediction failed: {e}. Falling back to CPU.")
                 self._move_to_cpu()
-                res = self._do_predict_batch(image_paths, candidate_labels, top_k)
+                res = _invoke()
                 return res
             else:
                 logging.error(f"Batch recognition error: {e}")
@@ -514,47 +564,76 @@ class LocalBirdRecognizer(BirdRecognizer):
         self.model.to("cpu")
         self.cached_text_features = None
 
-    def encode_images(self, image_paths: List[str]) -> torch.Tensor:
+    def _resolve_image_batch_size(self, batch_size: int | None = None) -> int:
+        raw = batch_size if batch_size is not None else getattr(self, "image_batch_size", None)
+        return max(1, int(raw or 16))
+
+    def encode_images(self, image_paths: List[str], batch_size: int | None = None) -> torch.Tensor:
         """Encode a complete image batch into normalized embeddings."""
+        def _invoke():
+            if batch_size is None:
+                return self._encode_image_paths(image_paths, skip_invalid=False)
+            return self._encode_image_paths(image_paths, skip_invalid=False, batch_size=batch_size)
+
         try:
-            features, _ = self._encode_image_paths(image_paths, skip_invalid=False)
+            features, _ = _invoke()
             return features
+        except RecognitionCancelledError:
+            raise
         except RuntimeError as e:
-            if "CUDA" in str(e) and self.device != "cpu":
-                logging.warning(f"CUDA image encoding failed: {e}. Falling back to CPU.")
+            err = str(e)
+            if ("CUDA" in err or "MPS" in err) and self.device != "cpu":
+                logging.warning(f"{self.device.upper()} image encoding failed: {e}. Falling back to CPU.")
                 self._move_to_cpu()
-                features, _ = self._encode_image_paths(image_paths, skip_invalid=False)
+                features, _ = _invoke()
                 return features
             raise
 
-    def _encode_image_paths(self, image_paths, *, skip_invalid):
-        images_tensors = []
+    def _encode_image_paths(self, image_paths, *, skip_invalid, batch_size: int | None = None):
+        if not image_paths:
+            return torch.empty((0, 0), device=self.device), []
+
+        chunk_size = self._resolve_image_batch_size(batch_size)
         valid_indices = []
+        feature_chunks = []
+        device_type = 'cuda' if 'cuda' in str(self.device) else 'cpu'
+        stop_checker = getattr(self, "stop_checker", None)
 
-        for idx, path in enumerate(image_paths):
-            try:
-                with Image.open(path) as img:
-                    tensor = self.preprocess(img)
-                images_tensors.append(tensor)
-                valid_indices.append(idx)
-            except Exception as e:
-                if not skip_invalid:
-                    raise ValueError(f"Failed to load image {path}: {e}") from e
-                logging.error(f"Failed to load image for batch {path}: {e}")
+        for start in range(0, len(image_paths), chunk_size):
+            if callable(stop_checker) and stop_checker():
+                logging.info("Image encoding stopped by user request.")
+                raise RecognitionCancelledError("Image encoding cancelled by stop request")
 
-        if not images_tensors:
-            return torch.empty((0, 0), device=self.device), valid_indices
+            chunk_tensors = []
+            for idx in range(start, min(start + chunk_size, len(image_paths))):
+                path = image_paths[idx]
+                try:
+                    with Image.open(path) as img:
+                        tensor = self.preprocess(img)
+                    chunk_tensors.append(tensor)
+                    valid_indices.append(idx)
+                except Exception as e:
+                    if not skip_invalid:
+                        raise ValueError(f"Failed to load image {path}: {e}") from e
+                    logging.error(f"Failed to load image for batch {path}: {e}")
 
-        self._log_memory(f"before_image_stack batch={len(images_tensors)}")
-        image_input = torch.stack(images_tensors).to(self.device)
-        self._log_memory(f"after_image_stack batch={len(images_tensors)}")
+            if not chunk_tensors:
+                continue
 
-        device_type = 'cuda' if 'cuda' in self.device else 'cpu'
-        with torch.no_grad(), torch.amp.autocast(device_type=device_type, enabled=(device_type == 'cuda')):
-            image_features = self.model.encode_image(image_input)
-            image_features /= image_features.norm(dim=-1, keepdim=True)
-        self._log_memory(f"after_batch_inference batch={len(images_tensors)}")
-        return image_features, valid_indices
+            self._log_memory(f"before_image_stack batch={len(chunk_tensors)}")
+            image_input = torch.stack(chunk_tensors).to(self.device)
+            self._log_memory(f"after_image_stack batch={len(chunk_tensors)}")
+
+            with torch.no_grad(), torch.amp.autocast(device_type=device_type, enabled=(device_type == 'cuda')):
+                chunk_features = self.model.encode_image(image_input)
+                chunk_features = chunk_features / chunk_features.norm(dim=-1, keepdim=True)
+            self._log_memory(f"after_batch_inference batch={len(chunk_tensors)}")
+            feature_chunks.append(chunk_features)
+
+        if not feature_chunks:
+            return torch.empty((0, 0), device=self.device), []
+
+        return torch.cat(feature_chunks, dim=0), valid_indices
 
     def classify_embeddings(
         self,
@@ -613,8 +692,13 @@ class LocalBirdRecognizer(BirdRecognizer):
         with torch.no_grad(), torch.amp.autocast(device_type=device_type, enabled=(device_type == 'cuda')):
             return 100.0 * image_features @ text_features.T
 
-    def _do_predict_batch(self, image_paths, candidate_labels, top_k):
-        image_features, valid_indices = self._encode_image_paths(image_paths, skip_invalid=True)
+    def _do_predict_batch(self, image_paths, candidate_labels, top_k, batch_size: int | None = None):
+        if batch_size is None:
+            image_features, valid_indices = self._encode_image_paths(image_paths, skip_invalid=True)
+        else:
+            image_features, valid_indices = self._encode_image_paths(
+                image_paths, skip_invalid=True, batch_size=batch_size
+            )
         if not valid_indices:
             return [[] for _ in image_paths]
 
@@ -635,8 +719,9 @@ class LocalBirdRecognizer(BirdRecognizer):
         try:
             return self._do_predict(image_path, candidate_labels, top_k)
         except RuntimeError as e:
-            if "CUDA" in str(e) and self.device != "cpu":
-                logging.warning(f"CUDA prediction failed: {e}. Falling back to CPU for this request.")
+            err = str(e)
+            if ("CUDA" in err or "MPS" in err) and self.device != "cpu":
+                logging.warning(f"{self.device.upper()} prediction failed: {e}. Falling back to CPU for this request.")
                 self._move_to_cpu()
                 res = self._do_predict(image_path, candidate_labels, top_k)
                 return res

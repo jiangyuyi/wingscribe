@@ -68,6 +68,39 @@ class TestBirdDetector:
             detector = BirdDetector("yolo26n.pt", device="auto")
             assert detector.device == "cpu"
 
+    def test_init_auto_device_mps(self):
+        """Test initialization selects MPS when CUDA is unavailable and MPS is stable."""
+        with patch('torch.cuda.is_available', return_value=False):
+            with patch('torch.backends.mps.is_available', return_value=True):
+                with patch('src.core.detector._check_mps_stable', return_value=True):
+                    detector = BirdDetector("yolo26n.pt", device="auto")
+                    assert detector.device == "mps"
+
+    def test_detect_boxes_and_per_call_confidence(self):
+        detector = BirdDetector("yolo26n.pt", confidence=0.5, device="cpu")
+        fake_box = MagicMock()
+        fake_box.cls = 14
+        fake_box.xyxy = [MagicMock(tolist=lambda: [1.0, 2.0, 30.0, 40.0])]
+        fake_box.conf = [0.88]
+        detector._model = MagicMock()
+        detector._model.predict.return_value = [MagicMock(boxes=[fake_box])]
+
+        boxes = detector.detect_boxes("frame", confidence=0.35, imgsz=640)
+        assert boxes == [[1.0, 2.0, 30.0, 40.0]]
+        kwargs = detector._model.predict.call_args.kwargs
+        assert kwargs["conf"] == 0.35
+        assert kwargs["imgsz"] == 640
+        assert kwargs["classes"] == [14]
+
+    def test_mps_error_falls_back_to_cpu(self):
+        detector = BirdDetector("unused.pt", device="cpu")
+        detector.device = "mps"
+        detector._model = MagicMock()
+        detector._model.predict.side_effect = [RuntimeError("MPS backend out of memory"), []]
+        assert detector.detect("input.jpg") == []
+        assert detector.device == "cpu"
+        assert detector._model.predict.call_args.kwargs["device"] == "cpu"
+
     def test_init_explicit_cpu(self):
         """Test explicit CPU device setting."""
         detector = BirdDetector("yolo26n.pt", device="cpu")

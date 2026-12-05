@@ -11,6 +11,7 @@ from contextlib import closing
 from src.pipeline_runner import WingScribePipeline
 from src.storage.catalogue import AssetCatalogue
 from src.storage.job_session import JobSession, JobBusyError
+from src.storage.sqlite_conn import open_sqlite
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 logger = logging.getLogger(__name__)
@@ -35,9 +36,10 @@ class TaskManager:
     _instance = None
     _instance_lock = threading.Lock()
 
-    def __init__(self, config_path=None, config_override=None):
+    def __init__(self, config_path=None, config_override=None, model_pool=None):
         self._config_snapshot = deepcopy(config_override)
         self.config_path = Path(config_path) if config_path else BASE_DIR / "config/settings.yaml"
+        self.model_pool = model_pool
         self._lock = threading.RLock()
         self.is_running = False
         self.should_stop = False
@@ -68,7 +70,7 @@ class TaskManager:
         if not path.is_file():
             return
         try:
-            with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as conn:
+            with closing(open_sqlite(path, mode='ro')) as conn:
                 if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='processing_jobs'").fetchone():
                     return
             catalogue = AssetCatalogue(path)
@@ -200,6 +202,8 @@ class TaskManager:
                 self.broadcast_log("Initializing pipeline (this may take a while on first run)...")
                 options = {"config_override": self._config_snapshot} if self._config_snapshot is not None else {}
                 runner = WingScribePipeline(str(self.config_path), init_timeout=120, **options)
+                if self.model_pool is not None and getattr(runner, "model_pool", None) is None:
+                    runner.model_pool = self.model_pool
                 def progress(processed, total):
                     with self._lock:
                         self.processed, self.total = processed, total
@@ -226,6 +230,11 @@ class TaskManager:
                     self.persisted_job = runner.catalogue.get_job(self.job_id)
                 except Exception as exc:
                     self.record_error(exc)
+            if runner is not None and getattr(runner, "recognizer", None) is not None:
+                try:
+                    runner.recognizer.stop_checker = None
+                except Exception:
+                    pass
             if runner is not None and getattr(runner, "db", None) is not None:
                 try:
                     runner.db.close()

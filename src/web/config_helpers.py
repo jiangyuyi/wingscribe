@@ -90,9 +90,9 @@ def get_config_definition():
                 {
                     "key": "device",
                     "label": "处理设备",
-                    "description": "auto/cuda/cpu",
+                    "description": "auto/cuda/mps/cpu（auto 自动检测 CUDA 或 Apple Silicon MPS）",
                     "type": "select",
-                    "options": ["auto", "cuda", "cpu"],
+                    "options": ["auto", "cuda", "mps", "cpu"],
                     "default": "auto",
                 },
                 {
@@ -157,6 +157,14 @@ def get_config_definition():
                     "type": "select",
                     "options": ["bioclip-2", "bioclip-2.5-vith14", "bioclip"],
                     "default": "bioclip-2",
+                },
+                {
+                    "key": "local.inference_batch_size",
+                    "label": "本地推理批大小",
+                    "description": "单次前向推理的图片裁切数量，显存不足时可调小",
+                    "type": "int",
+                    "default": 16,
+                    "min": 1,
                 },
                 {
                     "key": "hf_mirror",

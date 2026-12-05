@@ -51,6 +51,15 @@ class ExifWriter:
             if bundled.is_file():
                 return str(bundled)
 
+        # Common macOS Homebrew locations (Apple Silicon & Intel) when GUI-launched shells omit brew PATH
+        if os.name != "nt":
+            for posix_bin in (
+                Path("/opt/homebrew/bin/exiftool"),
+                Path("/usr/local/bin/exiftool"),
+            ):
+                if posix_bin.is_file():
+                    return str(posix_bin)
+
         return None
 
     def write_metadata(self, image_path: str, tags: Dict[str, Any]):

@@ -22,6 +22,7 @@ sys.path.append(str(BASE_DIR))
 
 from src.metadata.exif_writer import ExifWriter
 from src.metadata.taxonomy_catalogue import current_release
+from src.core.model_pool import ModelPool
 from src.utils.config_loader import load_config, validate_paths_config
 from src.utils.settings import first_run_defaults, with_defaults
 import yaml
@@ -109,8 +110,10 @@ class WebRuntime:
             self.db_path = self.BASE_DIR / self.db_path
         task_config = deepcopy(self.config)
         task_config["paths"]["db_path"] = str(self.db_path)
+        self.model_pool = ModelPool()
         self.task_manager = ExtractedTaskManager(config_path=self.BASE_DIR / "config/settings.yaml",
-                                                 config_override=task_config)
+                                                 config_override=task_config,
+                                                 model_pool=self.model_pool)
         self.exif_writer = ExifWriter()
         self.templates = Jinja2Templates(directory=str(BASE_DIR / "src/web/templates"))
         self.get_config_definition = get_config_definition
@@ -133,6 +136,7 @@ class WebRuntime:
             if self.task_manager.is_running:
                 self.task_manager.stop()
                 await asyncio.to_thread(self.task_manager.wait)
+            self.model_pool.clear()
             logger.info("Application shutting down...")
 
 
@@ -168,10 +172,29 @@ class WebRuntime:
             self.startup_errors = ["配置无法读取或格式错误，请检查 settings.yaml 和 secrets.yaml"]
             return False
 
+        def _model_signature(cfg):
+            proc = cfg.get("processing", {})
+            rec = cfg.get("recognition", {})
+            local = rec.get("local", {})
+            paths_cfg = cfg.get("paths", {})
+            return (
+                proc.get("yolo_model"),
+                proc.get("device"),
+                rec.get("mode"),
+                rec.get("hf_mirror"),
+                local.get("model_type"),
+                paths_cfg.get("model_cache_dir"),
+            )
+
+        previous_signature = _model_signature(self.config)
         _, path_errors = validate_paths_config(config)
         errors.extend(path_errors)
         self.startup_errors = errors
         self.config = config
+        culling_svc = getattr(getattr(getattr(self, "app", None), "state", None), "culling", None)
+        culling_running = bool(culling_svc and getattr(culling_svc, "current", {}).get("running"))
+        if previous_signature != _model_signature(config) and not self.task_manager.is_running and not culling_running:
+            self.model_pool.clear()
         self.source_dirs = [
             Path(src["path"])
             for src in self.config["paths"]["sources"]

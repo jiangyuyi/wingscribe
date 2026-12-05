@@ -161,6 +161,25 @@ class TestExifWriterExiftoolNotFound:
         packaged_bin.write_bytes(b"stub")
         assert writer._resolve_exiftool() == str(packaged_bin)
 
+    @patch('shutil.which', return_value=None)
+    def test_resolve_exiftool_finds_macos_homebrew_binary(self, _mock_which, tmp_path, monkeypatch):
+        """On POSIX (macOS), fallback probes Homebrew exiftool locations."""
+        from pathlib import Path
+
+        monkeypatch.delenv("EXIFTOOL_PATH", raising=False)
+        monkeypatch.setattr("src.metadata.exif_writer.APP_ROOT", tmp_path)
+        monkeypatch.setattr("src.metadata.exif_writer.os.name", "posix")
+
+        orig_is_file = Path.is_file
+        monkeypatch.setattr(
+            Path,
+            "is_file",
+            lambda self: str(self).replace("\\", "/") == "/opt/homebrew/bin/exiftool" or orig_is_file(self),
+        )
+
+        writer = ExifWriter("exiftool")
+        assert writer._resolve_exiftool().replace("\\", "/") == "/opt/homebrew/bin/exiftool"
+
 
 @pytest.mark.usefixtures('resolved_exiftool')
 class TestExifWriterErrorHandling:

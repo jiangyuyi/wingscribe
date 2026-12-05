@@ -689,8 +689,8 @@ def test_browse_folder_and_file_api_return_success_and_error(web_app, monkeypatc
 
     folder_error, file_error = asyncio.run(run_error_cases())
 
-    assert folder_error == {"error": "dialog unavailable", "path": None}
-    assert file_error == {"error": "dialog unavailable", "path": None}
+    assert folder_error == {"error": "dialog unavailable", "path": None, "fallback": "web"}
+    assert file_error == {"error": "dialog unavailable", "path": None, "fallback": "web"}
 
 
 def test_reset_system_clears_processed_and_reimports_taxonomy(web_app, tmp_path, monkeypatch):

@@ -129,7 +129,185 @@
     }
   }
 
+  let browseInFlight = false;
+  let webPickerState = {
+    kind: 'folder',
+    fileTypes: '',
+    currentPath: '',
+    selectedPath: '',
+    parentPath: null,
+    onSelected: null,
+    modal: null,
+  };
+
+  function ensureWebPickerWired() {
+    if (webPickerState.modal) return webPickerState.modal;
+    const modalEl = document.getElementById('path-browser-modal');
+    if (!modalEl || !window.bootstrap || !window.bootstrap.Modal) return null;
+
+    const modal = new window.bootstrap.Modal(modalEl);
+    const upBtn = document.getElementById('path-browser-up');
+    const goBtn = document.getElementById('path-browser-go');
+    const pathInput = document.getElementById('path-browser-input');
+    const confirmBtn = document.getElementById('path-browser-confirm');
+
+    upBtn.addEventListener('click', () => {
+      if (webPickerState.parentPath !== null) {
+        loadWebPickerDir(webPickerState.parentPath);
+      }
+    });
+    goBtn.addEventListener('click', () => {
+      loadWebPickerDir(pathInput.value.trim());
+    });
+    pathInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        loadWebPickerDir(pathInput.value.trim());
+      }
+    });
+    confirmBtn.addEventListener('click', () => {
+      const picked = webPickerState.kind === 'folder'
+        ? (pathInput.value.trim() || webPickerState.currentPath)
+        : webPickerState.selectedPath;
+      if (!picked) return;
+      modal.hide();
+      if (typeof webPickerState.onSelected === 'function') {
+        webPickerState.onSelected(picked);
+      }
+    });
+
+    webPickerState.modal = modal;
+    return modal;
+  }
+
+  async function loadWebPickerDir(targetPath) {
+    const rootsHost = document.getElementById('path-browser-roots');
+    const listHost = document.getElementById('path-browser-list');
+    const statusEl = document.getElementById('path-browser-status');
+    const upBtn = document.getElementById('path-browser-up');
+    const pathInput = document.getElementById('path-browser-input');
+    const confirmBtn = document.getElementById('path-browser-confirm');
+
+    statusEl.textContent = '正在读取目录…';
+    listHost.replaceChildren();
+    webPickerState.selectedPath = '';
+    if (webPickerState.kind === 'file') {
+      confirmBtn.disabled = true;
+    }
+
+    try {
+      const params = new URLSearchParams({
+        path: targetPath || '',
+        kind: webPickerState.kind,
+        file_types: webPickerState.fileTypes || '',
+      });
+      const data = await fetchJson(`/api/config/fs_list?${params.toString()}`);
+
+      webPickerState.currentPath = data.current_path || '';
+      webPickerState.parentPath = data.parent_path ?? null;
+      pathInput.value = webPickerState.currentPath;
+      upBtn.disabled = webPickerState.parentPath === null;
+
+      if (webPickerState.kind === 'folder') {
+        confirmBtn.disabled = !webPickerState.currentPath;
+        confirmBtn.textContent = '选择此目录';
+      } else {
+        confirmBtn.disabled = true;
+        confirmBtn.textContent = '选择此文件';
+      }
+
+      rootsHost.replaceChildren();
+      for (const root of data.roots || []) {
+        rootsHost.appendChild(
+          el(
+            'button',
+            {
+              type: 'button',
+              className: 'btn btn-sm btn-outline-secondary',
+              onClick: () => loadWebPickerDir(root.path),
+            },
+            root.label
+          )
+        );
+      }
+
+      if (data.error) {
+        statusEl.textContent = `无法读取目录：${data.error}`;
+      } else if (webPickerState.currentPath) {
+        statusEl.textContent = webPickerState.kind === 'folder'
+          ? `当前目录：${webPickerState.currentPath}（点击目录进入，确认后选择当前目录）`
+          : `当前目录：${webPickerState.currentPath}（点击选择文件，双击直接确认）`;
+      } else {
+        statusEl.textContent = '请选择盘符或常用目录';
+      }
+
+      const entries = data.entries || [];
+      if (!entries.length) {
+        listHost.appendChild(el('div', { className: 'list-group-item small ws-muted' }, '此目录下没有可显示的项目'));
+        return;
+      }
+
+      for (const entry of entries) {
+        const itemBtn = el(
+          'button',
+          {
+            type: 'button',
+            className: 'list-group-item list-group-item-action d-flex align-items-center justify-content-between py-2',
+            onClick: () => {
+              if (entry.is_dir) {
+                loadWebPickerDir(entry.path);
+              } else {
+                for (const sibling of listHost.querySelectorAll('.active')) {
+                  sibling.classList.remove('active');
+                }
+                itemBtn.classList.add('active');
+                webPickerState.selectedPath = entry.path;
+                confirmBtn.disabled = false;
+              }
+            },
+            onDblclick: () => {
+              if (!entry.is_dir && webPickerState.kind === 'file') {
+                webPickerState.selectedPath = entry.path;
+                confirmBtn.click();
+              }
+            },
+          },
+          el(
+            'span',
+            { className: 'd-flex align-items-center gap-2 text-truncate' },
+            icon(entry.is_dir ? 'folder' : 'file'),
+            el('span', { className: 'text-truncate' }, entry.name)
+          ),
+          el('span', { className: 'small ws-muted' }, entry.is_dir ? '进入' : '文件')
+        );
+        listHost.appendChild(itemBtn);
+      }
+    } catch (err) {
+      statusEl.textContent = `读取目录失败：${err.message}`;
+    }
+  }
+
+  function openWebPathBrowser(kind, currentVal, onSelected, fileTypes = '') {
+    const modal = ensureWebPickerWired();
+    if (!modal) {
+      toast('当前页面未能初始化目录浏览器，请直接在输入框粘贴路径。', 'warning');
+      return;
+    }
+    webPickerState.kind = kind === 'file' ? 'file' : 'folder';
+    webPickerState.fileTypes = fileTypes || '';
+    webPickerState.onSelected = onSelected;
+    document.getElementById('path-browser-title').textContent =
+      webPickerState.kind === 'folder' ? '选择文件夹（网页目录浏览器）' : '选择文件（网页文件浏览器）';
+    modal.show();
+    loadWebPickerDir(currentVal || '');
+  }
+
   async function browsePath(kind, currentVal, onSelected, fileTypes = 'csv|db|pt') {
+    if (browseInFlight) {
+      toast('正在等待上一次路径选择，请稍候…', 'info');
+      return;
+    }
+    browseInFlight = true;
     try {
       const endpoint = kind === 'folder' ? '/api/config/browse_folder' : '/api/config/browse_file';
       const params = new URLSearchParams({
@@ -140,15 +318,20 @@
         params.set('file_types', fileTypes);
       }
       const data = await fetchJson(`${endpoint}?${params.toString()}`, { method: 'POST' });
-      if (data.error) {
-        toast(data.error, 'warning');
+      if (data.fallback === 'web' || data.error) {
+        if (data.error) {
+          toast(data.error, 'info');
+        }
+        openWebPathBrowser(kind, currentVal, onSelected, kind === 'file' ? fileTypes : '');
         return;
       }
       if (data.path) {
         onSelected(data.path);
       }
-    } catch (err) {
-      toast(`打开选择框失败：${err.message}`, 'danger');
+    } catch (_) {
+      openWebPathBrowser(kind, currentVal, onSelected, kind === 'file' ? fileTypes : '');
+    } finally {
+      browseInFlight = false;
     }
   }
 

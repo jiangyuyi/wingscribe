@@ -116,6 +116,31 @@
         </div>
     </div>
 </div>
+
+<div class="modal fade" id="path-browser-modal" tabindex="-1" aria-labelledby="path-browser-title" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title h6 mb-0" id="path-browser-title">选择路径</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body">
+                <div id="path-browser-roots" class="d-flex flex-wrap gap-2 mb-3"></div>
+                <div class="input-group input-group-sm mb-2">
+                    <button id="path-browser-up" type="button" class="btn btn-outline-secondary">上一级</button>
+                    <input id="path-browser-input" type="text" class="form-control" placeholder="输入目录路径或点击下方列表">
+                    <button id="path-browser-go" type="button" class="btn btn-outline-secondary">前往</button>
+                </div>
+                <div id="path-browser-status" class="small ws-muted mb-2"></div>
+                <div id="path-browser-list" class="list-group" style="max-height: 360px; overflow-y: auto;"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+                <button id="path-browser-confirm" type="button" class="btn btn-sm btn-primary">确定选择</button>
+            </div>
+        </div>
+    </div>
+</div>
 {% endblock %}
 
 {% block extra_scripts %}

@@ -34,7 +34,10 @@ def test_check_system_dependencies_fails_when_exiftool_missing(tmp_path, monkeyp
     source_root = tmp_path / "source"
     output_root = tmp_path / "processed"
 
+    monkeypatch.delenv("EXIFTOOL_PATH", raising=False)
     monkeypatch.setattr("src.utils.env_check.shutil.which", lambda command: None)
+    monkeypatch.setattr("src.metadata.exif_writer.shutil.which", lambda command: None)
+    monkeypatch.setattr("src.metadata.exif_writer.APP_ROOT", tmp_path)
 
     config = {
         "paths": {
@@ -48,3 +51,25 @@ def test_check_system_dependencies_fails_when_exiftool_missing(tmp_path, monkeyp
     result = check_system_dependencies(config)
 
     assert result is False
+
+
+def test_check_system_dependencies_accepts_resolved_bundled_exiftool(tmp_path, monkeypatch):
+    bundled = tmp_path / "installer" / "tools" / "exiftool.exe"
+    bundled.parent.mkdir(parents=True)
+    bundled.write_bytes(b"stub")
+
+    monkeypatch.delenv("EXIFTOOL_PATH", raising=False)
+    monkeypatch.setattr("src.utils.env_check.shutil.which", lambda command: None)
+    monkeypatch.setattr("src.metadata.exif_writer.shutil.which", lambda command: None)
+    monkeypatch.setattr("src.metadata.exif_writer.APP_ROOT", tmp_path)
+
+    config = {
+        "paths": {
+            "sources": [{"path": str(tmp_path / "source")}],
+            "output": {"root_dir": str(tmp_path / "processed")},
+            "db_path": str(tmp_path / "db" / "wingscribe.db"),
+            "model_cache_dir": str(tmp_path / "models"),
+        }
+    }
+
+    assert check_system_dependencies(config) is True

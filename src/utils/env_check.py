@@ -4,6 +4,9 @@ import sys
 from pathlib import Path
 from typing import List
 
+from src.metadata.exif_writer import ExifWriter
+
+
 def check_system_dependencies(config: dict) -> bool:
     """
     Checks if external dependencies and critical paths exist.
@@ -12,14 +15,15 @@ def check_system_dependencies(config: dict) -> bool:
     logging.info("Running system health check...")
     all_good = True
 
-    # 1. Check ExifTool
-    if not shutil.which("exiftool"):
+    # 1. Check ExifTool (PATH, env override, bundled repo/installer binary, or macOS Homebrew)
+    exiftool_path = shutil.which("exiftool") or ExifWriter()._resolve_exiftool()
+    if not exiftool_path:
         logging.error("CRITICAL: 'exiftool' not found in system PATH.")
         logging.error("Please install ExifTool and ensure it is added to your PATH.")
         logging.error("Download: https://exiftool.org/")
         all_good = False
     else:
-        logging.info("✔ ExifTool found.")
+        logging.info(f"✔ ExifTool found: {exiftool_path}")
 
     # 2. Check Critical Directories
     # Based on standard structure, but respecting config if provided

@@ -25,7 +25,7 @@ def repo(tmp_path, monkeypatch):
     for relative in inputs:
         path = tmp_path/relative
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(relative)
+        path.write_text(relative, encoding='utf-8')
     monkeypatch.setattr(payload, 'BUNDLED_MODEL_SHA256', hashlib.sha256(
         (tmp_path/'installer/models/yolo26n.pt').read_bytes()).hexdigest())
     locked = ['uv.lock','pyproject.toml','installer/locks/cpu.txt','installer/locks/cu128.txt']

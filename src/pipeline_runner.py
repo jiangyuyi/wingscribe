@@ -8,6 +8,7 @@ import json
 import threading
 import tempfile
 from copy import deepcopy
+from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from pathlib import Path
 from datetime import datetime
@@ -213,6 +214,8 @@ class WingScribePipeline:
         
             # Recognizer init lock
             self.batch_lock = threading.Lock()
+            self._recognizer_inference_lock = threading.Lock()
+            self._recognizer_init_error = None
             self.inference_batch_size = self.config.get('recognition', {}).get('local', {}).get('inference_batch_size', 16)
 
             # Existing hashes for fast deduplication (loaded on demand)
@@ -422,13 +425,15 @@ class WingScribePipeline:
             top_k = self.config.get('recognition', {}).get('top_k', 5)
             self._log_memory(f"before_recognize_batch items={len(items)} labels={len(candidate_labels)}")
 
-            if hasattr(self.recognizer, 'predict_batch'):
-                batch_results = self.recognizer.predict_batch(image_paths, candidate_labels, top_k=top_k)
-            else:
-                batch_results = [
-                    self.recognizer.predict(p, candidate_labels, top_k=top_k)
-                    for p in image_paths
-                ]
+            lock = getattr(self, '_recognizer_inference_lock', None)
+            with (lock if lock is not None else nullcontext()):
+                if hasattr(self.recognizer, 'predict_batch'):
+                    batch_results = self.recognizer.predict_batch(image_paths, candidate_labels, top_k=top_k)
+                else:
+                    batch_results = [
+                        self.recognizer.predict(p, candidate_labels, top_k=top_k)
+                        for p in image_paths
+                    ]
             self._log_memory(f"after_recognize_batch items={len(items)} labels={len(candidate_labels)}")
 
             alt_threshold = self.config.get('recognition', {}).get('alternatives_threshold', 70)
@@ -704,7 +709,15 @@ class WingScribePipeline:
         # Init recognizer if needed (double check locking if lazily init)
         if self.recognizer is None: 
             with self.batch_lock:
-                if self.recognizer is None: self._init_recognizer()
+                if self.recognizer is None:
+                    prev_error = getattr(self, '_recognizer_init_error', None)
+                    if prev_error is not None:
+                        raise RuntimeError('Recognizer initialization previously failed in this run') from prev_error
+                    try:
+                        self._init_recognizer()
+                    except Exception as exc:
+                        self._recognizer_init_error = exc
+                        raise
 
         # 3. Candidate labels for this image only.
         location_tag = meta.get('location_tag', 'Unknown')
@@ -851,6 +864,7 @@ class WingScribePipeline:
 
     def run(self, start_date: str = None, end_date: str = None, existing_hashes: set = None):
         with pipeline_job(self, {'mode': 'dates', 'start_date': start_date, 'end_date': end_date}):
+            self._recognizer_init_error = None
             return self._run_dates(start_date, end_date, existing_hashes)
 
     def _record_scan_failure(self, provider, path_str, exc, failures):
@@ -1060,10 +1074,12 @@ class WingScribePipeline:
 
     def run_by_folders(self, folder_paths: list, recursive: bool = True):
         with pipeline_job(self, {'mode': 'folders', 'paths': list(folder_paths), 'recursive': recursive}):
+            self._recognizer_init_error = None
             return self._run_folders(folder_paths, recursive)
 
     def run_from_culling(self, items: list[dict], snapshot_id: str | None = None):
         with pipeline_job(self, {'mode': 'culling', 'snapshot_id': snapshot_id, 'count': len(items)}):
+            self._recognizer_init_error = None
             return self._run_from_culling(items, snapshot_id=snapshot_id)
 
     def _run_from_culling(self, items: list[dict], snapshot_id: str | None = None):

@@ -1,10 +1,7 @@
 """Additive, backed-up operation journal for recoverable photo moves."""
 import json
-import sqlite3
-from contextlib import closing
-from uuid import uuid4
-
 from src.storage.catalogue import _json, _now
+from src.storage.sqlite_conn import backup_sqlite
 
 
 class QuarantineJournal:
@@ -19,15 +16,13 @@ class QuarantineJournal:
                 if not expected <= tables or [r[0] for r in conn.execute('SELECT version FROM quarantine_schema')] != [1]:
                     raise ValueError('Unsupported or incomplete quarantine journal')
                 return
+            from uuid import uuid4
             directory = self.store.db_path.parent/'backups'
-            directory.mkdir(parents=True, exist_ok=True)
-            backup = directory/f'before-quarantine-{uuid4().hex}.db'
-            with closing(sqlite3.connect(self.store.db_path.as_uri()+'?mode=ro', uri=True)) as source:
-                with closing(sqlite3.connect(backup)) as target:
-                    source.backup(target)
-                    target.execute('PRAGMA journal_mode=DELETE')
-                    if target.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
-                        raise RuntimeError('Quarantine backup integrity check failed')
+            backup = backup_sqlite(
+                self.store.db_path,
+                directory/f'before-quarantine-{uuid4().hex}.db',
+                integrity_error_message='Quarantine backup integrity check failed',
+            )
             conn.execute('CREATE TABLE quarantine_schema (version INTEGER PRIMARY KEY CHECK(version=1))')
             conn.execute('INSERT INTO quarantine_schema VALUES (1)')
             conn.execute('''CREATE TABLE quarantine_operations (

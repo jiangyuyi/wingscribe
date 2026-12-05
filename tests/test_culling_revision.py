@@ -105,3 +105,46 @@ def test_old_snapshot_can_branch_without_overwriting(saved):
     second = store.revise_groups(sid, 'second', 'split', ['g2'], ['c'])
     assert first != second
     assert all(r['parent_snapshot_id'] == sid for r in store.revision_history(sid)[1:])
+
+
+def test_revision_history_orders_ancestors_before_descendants_within_same_timestamp(saved):
+    store, sid, _ = saved
+    child = store.revise_groups(sid, 'same-tick-child', 'split', ['g1'], ['a'])
+    grandchild = store.revise_groups(child, 'same-tick-grandchild', 'split', [store.get_snapshot(child)['report']['groups'][2]['group_id']], ['c'])
+
+    forced_root = 'f' * 32
+    forced_child = '0' * 32
+    forced_grandchild = '1' * 32
+    same_ts = '2026-12-05T12:00:00+00:00'
+
+    def rewrite_report(old_sid, parent_id=None, action=None):
+        snap = store.get_snapshot(old_sid)['report']
+        if parent_id is not None:
+            snap['revision'] = {
+                'root_snapshot_id': forced_root,
+                'parent_snapshot_id': parent_id,
+                'action': action,
+            }
+        return snap
+
+    import json
+    with sqlite3.connect(store.db_path) as conn:
+        mapping = {
+            sid: (forced_root, json.dumps(rewrite_report(sid))),
+            child: (forced_child, json.dumps(rewrite_report(child, forced_root, 'split'))),
+            grandchild: (forced_grandchild, json.dumps(rewrite_report(grandchild, forced_child, 'split'))),
+        }
+        for old_id, (new_id, report_json) in mapping.items():
+            conn.execute('UPDATE culling_members SET snapshot_id=? WHERE snapshot_id=?', (new_id, old_id))
+            conn.execute('UPDATE culling_group_modes SET snapshot_id=? WHERE snapshot_id=?', (new_id, old_id))
+            conn.execute(
+                'UPDATE culling_snapshots SET id=?, created_at=?, report_json=? WHERE id=?',
+                (new_id, same_ts, report_json, old_id),
+            )
+        conn.commit()
+
+    history = store.revision_history(forced_grandchild)
+    assert [entry['id'] for entry in history] == [forced_root, forced_child, forced_grandchild]
+    assert history[0]['parent_snapshot_id'] is None
+    assert history[1]['parent_snapshot_id'] == forced_root
+    assert history[2]['parent_snapshot_id'] == forced_child

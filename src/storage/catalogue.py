@@ -13,6 +13,8 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from uuid import uuid4
 
+from src.storage.sqlite_conn import backup_sqlite, open_sqlite
+
 
 SCHEMA_VERSION = 3
 TABLES = {'asset_sources', 'assets', 'asset_versions', 'analysis_runs', 'detections',
@@ -131,13 +133,13 @@ class AssetCatalogue:
         self.db_path = Path(db_path).absolute()
 
     def _connect(self, *, write: bool = False) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.db_path.as_uri() + '?mode=rw', uri=True, timeout=30)
-        conn.row_factory = sqlite3.Row
-        conn.execute('PRAGMA busy_timeout=30000')
-        if write:
-            conn.execute('PRAGMA journal_mode=WAL')
-        conn.execute('PRAGMA foreign_keys=ON')
-        return conn
+        return open_sqlite(
+            self.db_path,
+            mode="rw",
+            wal=write,
+            foreign_keys=True,
+            check_same_thread=True,
+        )
 
     def initialize(self, *, backup_dir: str | Path | None = None) -> Path | None:
         """Install only our additive schema. Existing populated DBs require backup.
@@ -146,7 +148,7 @@ class AssetCatalogue:
         No application-wide user_version or legacy table is changed.
         """
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        sqlite3.connect(self.db_path).close()
+        open_sqlite(self.db_path, mode="rwc", row_factory=None).close()
         conn = self._connect(write=True)
         backup_path = None
         try:
@@ -170,17 +172,7 @@ class AssetCatalogue:
                     raise ValueError('A backup directory is required before migrating an existing database')
                 directory = Path(backup_dir)
                 directory.mkdir(parents=True, exist_ok=True)
-                backup_path = directory / f'before-assets-{uuid4().hex}.db'
-                source = sqlite3.connect(self.db_path.as_uri() + '?mode=ro', uri=True)
-                destination = sqlite3.connect(backup_path)
-                try:
-                    source.backup(destination)
-                    destination.execute('PRAGMA journal_mode=DELETE')
-                    if destination.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
-                        raise RuntimeError('Backup integrity check failed')
-                finally:
-                    destination.close()
-                    source.close()
+                backup_path = backup_sqlite(self.db_path, directory / f'before-assets-{uuid4().hex}.db')
             if not versions:
                 conn.execute('CREATE TABLE asset_schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)')
                 for statement in DDL:

@@ -7,6 +7,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from src.storage.catalogue import _json, _now
+from src.storage.sqlite_conn import backup_sqlite, open_sqlite
 from src.core.culling import FOCUS_MODES as MODES
 
 TABLES = {'culling_snapshots', 'culling_members', 'culling_decisions', 'culling_preferences', 'culling_group_modes'}
@@ -42,12 +43,13 @@ class CullingStore:
 
     @contextmanager
     def _connection(self, *, write=False):
-        conn = sqlite3.connect(self.db_path.as_uri() + '?mode=rw', uri=True, timeout=30)
-        conn.row_factory = sqlite3.Row
-        conn.execute('PRAGMA busy_timeout=30000')
-        if write:
-            conn.execute('PRAGMA journal_mode=WAL')
-        conn.execute('PRAGMA foreign_keys=ON')
+        conn = open_sqlite(
+            self.db_path,
+            mode='rw',
+            wal=write,
+            foreign_keys=True,
+            check_same_thread=True,
+        )
         try:
             if write:
                 conn.execute('BEGIN IMMEDIATE')
@@ -79,17 +81,7 @@ class CullingStore:
                 raise ValueError('Unversioned culling tables; restore a verified backup')
             directory = Path(backup_dir)
             directory.mkdir(parents=True, exist_ok=True)
-            backup = directory / f'before-culling-{uuid4().hex}.db'
-            source = sqlite3.connect(self.db_path.as_uri() + '?mode=ro', uri=True)
-            destination = sqlite3.connect(backup)
-            try:
-                source.backup(destination)
-                destination.execute('PRAGMA journal_mode=DELETE')
-                if destination.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
-                    raise RuntimeError('Backup integrity check failed')
-            finally:
-                source.close()
-                destination.close()
+            backup = backup_sqlite(self.db_path, directory / f'before-culling-{uuid4().hex}.db')
             if not versions:
                 for statement in DDL:
                     conn.execute(statement)
@@ -211,14 +203,37 @@ class CullingStore:
             if snapshot_id not in reports:
                 raise LookupError('分析结果不存在')
             root = reports[snapshot_id].get('revision', {}).get('root_snapshot_id', snapshot_id)
-            result = []
+            lineage_rows = []
+            revisions = {}
             for row in rows:
                 revision = reports[row['id']].get('revision', {})
                 if row['id'] == root or revision.get('root_snapshot_id') == root:
-                    result.append({'id': row['id'], 'created_at': row['created_at'],
-                                   'parent_snapshot_id': revision.get('parent_snapshot_id'),
-                                   'action': revision.get('action', 'analysis')})
-            return result
+                    lineage_rows.append(row)
+                    revisions[row['id']] = revision
+
+            def depth_of(sid: str) -> int:
+                depth = 0
+                current = sid
+                seen = set()
+                while current != root and current in revisions and current not in seen:
+                    seen.add(current)
+                    parent = revisions[current].get('parent_snapshot_id')
+                    if not parent:
+                        break
+                    depth += 1
+                    current = parent
+                return depth
+
+            lineage_rows.sort(key=lambda row: (depth_of(row['id']), row['created_at'], row['id']))
+            return [
+                {
+                    'id': row['id'],
+                    'created_at': row['created_at'],
+                    'parent_snapshot_id': revisions[row['id']].get('parent_snapshot_id'),
+                    'action': revisions[row['id']].get('action', 'analysis'),
+                }
+                for row in lineage_rows
+            ]
 
     def subject_retry(self, request_key: str, operation: dict) -> str | None:
         with self._connection() as conn:

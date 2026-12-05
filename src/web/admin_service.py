@@ -4,6 +4,7 @@ import shutil
 import sqlite3
 from pathlib import Path
 from src.metadata.taxonomy_catalogue import ensure_taxonomy
+from src.storage.sqlite_conn import open_sqlite
 
 
 def admin_dashboard(request, templates, is_paths_configured, get_stats):
@@ -52,7 +53,7 @@ def get_scan_history(create_db_manager):
 def _has_unresolved_quarantine(db_path: Path) -> bool:
     if not db_path.exists():
         return False
-    conn = sqlite3.connect(db_path, timeout=30.0)
+    conn = open_sqlite(db_path, mode="ro")
     try:
         has_table = conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='quarantine_items'"

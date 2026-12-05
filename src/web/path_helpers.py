@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse
 
 from src.core.io.path_utils import is_within_directory
 from src.metadata.ioc_manager import IOCManager
+from src.storage.sqlite_conn import open_sqlite
 
 
 def is_absolute_path(p: str) -> bool:
@@ -32,10 +33,7 @@ def create_db_manager(db_path: Path, source_dir: Optional[Path], processed_dir: 
 
 
 def get_db_conn(db_path: Path):
-    conn = sqlite3.connect(db_path, timeout=30.0, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA busy_timeout=30000")
-    return conn
+    return open_sqlite(db_path, mode="rwc", check_same_thread=False)
 
 
 def get_raw_file_response(path: str, source_dirs: Sequence[Path]):

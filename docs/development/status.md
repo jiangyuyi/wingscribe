@@ -42,7 +42,7 @@
     - 图库物种校对保存中遮罩与重复提交防护（`#correction-progress` + `createCorrectionController`）。
     - 目录树递归继承 / 半选排除 / 先统计固定总数后处理的双阶段进度（`FolderSelection` + `phase`）。
     - 升级全球默认名录至 **AviList v2026**（11,172 种）及 Avibase 中国 1,539 种候选过滤（含 `upgrade-from AviList-v2025b` 迁移守卫与区域预览脚本），并保留 Phase 0–4 全部架构整合与精简边界。
-  - 将中英文用户文档、配置指南、分类手册与项目状态统一对齐至最新版本。
+  - 将中英文用户文档、配置指南、分类手册与项目状态统一对齐至最新版本，并基于实测 AviList v2026 扫描重截更新 `docs/screenshots/` 暗房界面截图。
 
 ## 关键里程碑与提交索引（Phase 0–4）
 
@@ -64,4 +64,3 @@
 - 在带 `uv` 的环境清理 `pyproject.toml` 历史冗余依赖并重新导出 `uv.lock` / `installer/locks/*`。
 - 原生 macOS `.dmg` 安装包制作与真机端到端验收。
 - RAW 格式（CR3/NEF/ARW）与 RAW+JPEG 成对管理。
-- 后续按需重截并更新 `docs/screenshots/` 中已改版的暗房界面截图（目前截图仍为重构前旧版界面）。

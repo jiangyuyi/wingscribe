@@ -202,7 +202,7 @@
 <!-- 单张 / 批量修正鸟种弹窗 -->
 <div class="modal fade" id="species-edit-modal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content">
+        <div class="modal-content position-relative">
             <div class="modal-header">
                 <div>
                     <h5 id="species-modal-title" class="modal-title mb-0">修正鸟种识别</h5>
@@ -223,11 +223,19 @@
                     <div id="species-search-results" class="list-group mt-2" style="max-height: 280px; overflow-y: auto;"></div>
                 </div>
             </div>
+            <div id="correction-progress" hidden role="status" aria-live="polite" tabindex="-1"
+                 style="position:absolute;inset:0;z-index:10;background:var(--ws-surface, rgba(20, 24, 33, 0.96));opacity:0.97;border-radius:inherit;align-items:center;justify-content:center;text-align:center;padding:2rem">
+                <div>
+                    <div class="spinner-border text-primary mb-3" aria-hidden="true"></div>
+                    <p class="mb-1 fw-semibold">正在保存物种校对，请稍候……</p>
+                    <small class="ws-muted">正在更新照片信息和文件名，请保持页面打开。</small>
+                </div>
+            </div>
         </div>
     </div>
 </div>
 {% endblock %}
 
 {% block extra_scripts %}
-<script src="/lib/js/gallery.js"></script>
+<script src="/lib/js/gallery.js?v=20261205-2"></script>
 {% endblock %}

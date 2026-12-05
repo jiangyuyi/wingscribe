@@ -35,7 +35,14 @@
   - 引入共享 `ModelPool`（Web / 选片 / 流水线跨任务复用检测与识别模型，并在模型配置变更热加载或停机时释放），补充 Apple Silicon `MPS` 设备检测与 macOS Homebrew ExifTool 自动探测。
   - 接通 `recognition.local.inference_batch_size` 图像分批推理、文本特征磁盘持久化缓存与可中断编码，并为 `src/pipeline_runner.py` 增加 `--config`/`--start-date`/`--end-date`/`--folders`/`--no-recursive`/`--skip-check` CLI 参数。
   - 修复后台非交互桌面浏览弹窗阻塞并加入暗房网页目录浏览器回退（`GET /api/config/fs_list`），补齐设置页 `inference_batch_size` 与 `mps` 表单字段，并统一 `env_check.py` 与 `ExifWriter` 的 ExifTool 探测逻辑。
-  - 新增并对齐 [macOS 部署指南](../user/macos.md)、[配置指南](../user/configuration.md)、[选片使用说明](../user/culling.md) 与开发/架构文档。
+- **3.0.1–3.0.2 上游同步与 UI/文档收口（已完成）**：
+  - `/admin` 隐藏“按日期范围”前端入口并记录后台清理待办；同步上游 3.0.1–3.0.2 全部核心修复：
+    - 安装目录页权限预校验、用户本机默认 `db_path` 预填与数据库新建/选择保存框、就绪后自动打开浏览器。
+    - BioCLIP2 固定修订镜像直连断点续传与 SHA-256 校验（`src/recognition/model_download.py`）。
+    - 图库物种校对保存中遮罩与重复提交防护（`#correction-progress` + `createCorrectionController`）。
+    - 目录树递归继承 / 半选排除 / 先统计固定总数后处理的双阶段进度（`FolderSelection` + `phase`）。
+    - 升级全球默认名录至 **AviList v2026**（11,172 种）及 Avibase 中国 1,539 种候选过滤（含 `upgrade-from AviList-v2025b` 迁移守卫与区域预览脚本），并保留 Phase 0–4 全部架构整合与精简边界。
+  - 将中英文用户文档、配置指南、分类手册与项目状态统一对齐至最新版本。
 
 ## 关键里程碑与提交索引（Phase 0–4）
 
@@ -57,3 +64,4 @@
 - 在带 `uv` 的环境清理 `pyproject.toml` 历史冗余依赖并重新导出 `uv.lock` / `installer/locks/*`。
 - 原生 macOS `.dmg` 安装包制作与真机端到端验收。
 - RAW 格式（CR3/NEF/ARW）与 RAW+JPEG 成对管理。
+- 后续按需重截并更新 `docs/screenshots/` 中已改版的暗房界面截图（目前截图仍为重构前旧版界面）。

@@ -37,9 +37,18 @@ def test_settings_ui_exposes_inference_batch_size_and_mps_device():
     batch_field = next(
         item for item in definition["advanced"]["recognition"] if item["key"] == "local.inference_batch_size"
     )
+    region_field = next(
+        item for item in definition["advanced"]["recognition"] if item["key"] == "region_filter"
+    )
+    assert any(item["key"] == "db_path" for item in definition["basic"]["paths"])
+    assert any(item["key"] == "china_catalogue_path" for item in definition["advanced"]["paths"])
+    assert "global" in region_field["options"]
     assert "mps" in device_field["options"]
     assert batch_field["default"] == 16
 
     js_text = Path("src/web/static/js/settings.js").read_text(encoding="utf-8")
     assert "recognition.local.inference_batch_size" in js_text
     assert "'mps'" in js_text or '"mps"' in js_text
+    assert "paths.china_catalogue_path" in js_text
+    assert "'global'" in js_text or '"global"' in js_text
+    assert "save: true" in js_text

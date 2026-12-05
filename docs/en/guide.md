@@ -1,30 +1,37 @@
-# WingScribe 3.0 user guide
+# WingScribe 3.0.2 user guide
 
 [English README](../../README.en.md) · [中文文档总览](../README.md)
 
-Follow [Install on Windows](#install-on-windows) for a new installation, or [Upgrade from 2.3.1](#upgrade-from-231) if you have an existing library. For a shoot already on disk, use [Scan and correct species](#scan-and-correct-species) to build a gallery, or [Cull a JPEG burst](#cull-a-jpeg-burst) to choose photographs.
+Follow [Install on Windows](#install-on-windows) for a new installation, or [Upgrade from 2.3.1 or 3.0.x](#upgrade-from-231-or-30x) if you have an existing library. For a shoot already on disk, use [Scan and correct species](#scan-and-correct-species) to build a gallery, or [Cull a JPEG burst](#cull-a-jpeg-burst) to review photographs. For macOS Apple Silicon (`MPS`), see [macOS deployment guide](../user/macos.md).
 
 ## Install on Windows
 
-Download the files from the [3.0.0 release](https://github.com/jiangyuyi/wingscribe/releases/tag/v3.0.0). The CPU edition is one EXE. The GPU edition contains the EXE and all `WingScribe-Setup-GPU-3.0.0-N.bin` parts. Keep the original names and put the parts in one directory. The accompanying `.sha256.json` for your edition lists each file's size and SHA-256. You can compare a downloaded file using `Get-FileHash -Algorithm SHA256 <filename>` in PowerShell.
+Download the files from the [3.0.2 release](https://github.com/jiangyuyi/wingscribe/releases/tag/v3.0.2). The CPU edition is one EXE. The GPU edition contains the EXE and all `WingScribe-Setup-GPU-3.0.2-N.bin` parts. Keep the original names and put the parts in one directory. The accompanying `.sha256.json` for your edition lists each file's size and SHA-256 (`Get-FileHash -Algorithm SHA256 <filename>` in PowerShell).
 
-Run the EXE. The installer includes Python and ExifTool. It checks for the Microsoft Visual C++ x64 v14 runtime, with 14.51.36247 as the tested minimum. If prompted, complete the Microsoft installer and close its completion window to let WingScribe setup continue. If Windows requests a restart, restart when convenient and run setup again. Unattended installation requires the runtime to be present first.
+Run the EXE. Setup includes embedded Python, ExifTool, and YOLO26n weights. It checks directory write permissions directly on the directory page and verifies Microsoft Visual C++ x64 v14 runtime (`14.51.36247` tested minimum), prompting interactively if missing.
 
-Start the desktop or Start menu shortcut. Leave the server window open and visit `http://127.0.0.1:8000/settings` in a browser on that computer. For local recognition, allow space for the selected model in addition to the application. YOLO weights are bundled. BioCLIP weights are a separate download. After preparing the model locally, the recognition workflow can run offline.
+Start WingScribe from the desktop or Start menu shortcut. Your default browser opens automatically once the local server binds (`/settings` on first run, `/` once configured). BioCLIP weights are fetched on first local recognition; pinned `bioclip-2` downloads directly from the configured HuggingFace mirror with resume support and full SHA-256 verification. Encoded text features are cached under `data/models/text_cache/*.pt` so subsequent runs start rapidly offline.
 
-## Upgrade from 2.3.1
+## Upgrade from 2.3.1 or 3.0.x
 
-1. Stop active processing and wait for workers to finish. Close WingScribe and any other process using its database. Record the actual source, output, and database paths.
-2. Copy the configuration directory, including private `settings.yaml` and `secrets.yaml`, the closed database directory, and backups to a location outside the installation. Back up your photo sources and archives separately. Older uninstallers can remove data kept inside the old installation directory.
-3. Install 3.0.0 into a **new, empty directory**. If setup detects a legacy uninstall log, return to directory selection. Keep the old installation available until you have checked the new one.
-4. For a fresh start, choose a new local database and output directory. Run a small batch of copies and review the results. To keep historical labels, preview the [catalogue migration](#species-catalogue-and-migration) on a copy of the database before applying it.
-5. To roll back, stop 3.0.0 and use the older application with the configuration and database you backed up. Give each installation its own database and output directory while comparing them.
+1. Stop active processing and culling tasks, then close WingScribe and any process using its database. Record your `settings.yaml`, `secrets.yaml`, output directory, and SQLite database paths.
+2. Back up configuration files and your SQLite database outside the installation directory. Back up photo sources separately.
+3. Install 3.0.2 into a **new, empty directory** (when upgrading 3.0.x, install the same CPU or GPU variant after backing up). If setup detects a legacy uninstall log, pick a fresh directory.
+4. For a fresh start, keep the prefilled per-user database path (`%LOCALAPPDATA%\WingScribe\data\wingscribe.db`) and test on a small copy folder first.
+5. To keep historical labels:
+   - From **2.3.1 or older IOC databases**: run the preview and `migrate_avilist.py --apply` flow in [Species catalogue and migration](#species-catalogue-and-migration).
+   - From **3.0.0 / 3.0.1 (`AviList-v2025b`)**: run the explicit `--upgrade-from AviList-v2025b --apply` migration below and update `taxonomy_catalogue_path` to `data/references/avilist-v2026.csv` before using China region filtering.
 
 ## Configure paths and recognition
 
-In **设置** (Settings), **照片基准目录** is the photo source and **输出目录** is the archive destination. Use **选择文件夹** (Choose folder) or **选择文件** (Choose file), or type the path. Selecting a path fills the field. Save and restart the service to apply it. Missing or invalid configuration leaves the settings page accessible and blocks processing. If an existing YAML file is malformed, repair it before saving.
+Open **设置** (`/settings`), switch between Dark/Light studio themes in the navbar if desired, and configure:
 
-The following excerpt shows the main fields for a Windows installation. Adapt the paths to your machine. The [settings example](../../config/settings.example.yaml) contains the remaining sections.
+- **照片来源目录** (`paths.sources`): Add one or more absolute source folders (local disks or mounted NAS shares), toggle `启用` (`enabled`) / `递归子目录` (`recursive`), and optionally specify a folder regex `structure_pattern`.
+- **输出目录** (`paths.output.root_dir`) & **SQLite 数据库路径** (`paths.db_path`): Use the native **浏览** dialog, or use the automatic in-browser directory/file picker (`GET /api/config/fs_list`) when running in a headless/non-interactive session. The database picker accepts either an existing `.db`/`.sqlite` file or a new filename. On new installations, `db_path` defaults to `%LOCALAPPDATA%\WingScribe\data\wingscribe.db` (Windows) so uninstalling the app preserves your library.
+
+Most settings—including sources, output paths, models, `processing.device`, `recognition.local.inference_batch_size`, and Dongniao credentials (saved separately to `config/secrets.yaml`)—**hot-reload immediately on save** (clearing the idle shared `ModelPool` automatically if model settings changed). Only changing `web.host`, `web.port`, or `paths.db_path` requires clicking **立即重启服务**.
+
+Example `config/settings.yaml`:
 
 ```yaml
 paths:
@@ -37,115 +44,88 @@ paths:
     structure_template: "{source_structure}/{filename}_{species_cn}_{confidence}"
     write_back_to_source: false
   db_path: "data/db/wingscribe.db"
+  taxonomy_catalogue_path: "data/references/avilist-v2026.csv"
 processing:
-  device: "auto"
+  device: "auto"  # auto | cuda | mps | cpu
 recognition:
-  mode: "local"
+  mode: "local"   # local | dongniao
+  region_filter: "auto"  # auto | china | global | null
   local:
-    model_type: "bioclip-2"
+    model_type: "bioclip-2"  # bioclip-2 | bioclip-2.5-vith14 | bioclip
+    inference_batch_size: 16
 web:
   host: "127.0.0.1"
   port: 8000
 ```
 
-Use absolute paths for sources and outputs. A separate destination keeps a scan from consuming its own archive. Keep SQLite on local storage. For a NAS, connect the share using the same account that starts WingScribe. Use a path such as `Z:/Birds`, `\\server\photos`, or a mounted directory on Linux. A mapped drive in your desktop session may be invisible to a background service. After a share outage, restore access and start another scan. History is retained, and unchanged work can be reused.
+`paths.output.write_back_to_source` (default `false`) uniformly controls whether metadata is written back to **original photos** for **both** automated pipeline archiving and manual species corrections. Keep it `false` while testing or if you share files with the `/culling` SHA-256 decision cache.
 
-`processing.device` selects `auto`, `cpu`, or `cuda`. `recognition.top_k` controls the number of species suggestions. Processing quality options affect the archiving pipeline; burst focus ranking is a separate tool. Keep API credentials in `config/secrets.yaml` following the [secrets example](../../config/secrets.example.yaml). Keep the Web UI and recognition endpoints on localhost or a trusted network.
+### Folder selection on `/admin`
 
-### Archive naming and model files
+The Web UI exposes folder-tree selection (`按目录选择`; the date-range UI tab is hidden in this release):
 
-`{source_structure}` preserves the folder hierarchy below the source. `{filename}` is the original stem. Use `{species_sci}` for the scientific name or `{species_cn}` for the Chinese display name. `{confidence}` produces a string such as `85pct`. The `{date}`, `{year}`, `{month}`, `{day}` and `{location}` fields come from parsed shoot metadata. Try a template on a test output folder before adopting it for a library.
+- **Include subfolders (`包含子目录`) checked**: Selecting a parent selects its entire subtree lazily without eagerly listing a large NAS. Unchecking a child excludes that subtree (`排除：...`) and shows a mixed `−` state on ancestors while keeping the parent's direct photos included. Deeper descendants can still be re-included explicitly.
+- **Unchecked**: Folders are independent and only direct photos in checked folders are processed.
+- Recursive and non-recursive selections are remembered separately until page refresh; verify the summary textarea above the tree before starting. Running tasks snapshot their rules and report a two-phase progress bar (`正在扫描...` with `—` percent until total file count is fixed, then `processed/total`).
 
-The example configuration selects `bioclip-2`. For an offline setup, prepare that model's weights under `data/models/bioclip-2/` in the application directory. The legacy `scripts/download_model.py` helper fetches the original `imageomics/bioclip` model. Check which model you selected before using a cached download. A first recognition run may spend several minutes building text features even when the weights are already on disk.
+### Archive naming templates
+
+`{source_structure}` preserves the relative directory hierarchy below the source; `{filename}` is the original stem; `{species_sci}`, `{species_cn}`, `{confidence}`, `{date}`, `{year}`, `{month}`, `{day}`, and `{location}` are populated from detection and path metadata.
 
 ## Scan and correct species
 
-1. Put a few JPEG copies into a shoot folder, for example `20261001_Park`. In the administration page (`/admin`), select that folder or a date range and start processing. Watch the job log for the first failure if a scan is incomplete. Stopping a job waits for work already in progress. Start a new scan after correcting a problem.
-2. Open the gallery (`/`) to inspect the detected subject, crop and candidate species. A high ranking is a suggestion. An image with no bird detected may produce no archive file.
-3. Confirm or correct the species in the gallery. WingScribe updates the database, can rename the archived image using the output template, and writes metadata to the image. **Manual correction also attempts to update an accessible original.** `paths.output.write_back_to_source` controls automatic pipeline writes only.
+1. Put a small batch of JPEG copies in a dated folder such as `20261001_公园`. In `/admin`, select the folder in the tree and click **开始处理**. Watch real-time WebSocket logs or click **停止任务** for cooperative shutdown after active photos finish.
+2. Open the gallery (`/`) to switch between **照片墙** (Photo Grid) and **鸟种图鉴** (Species Life-List), filter by confirmation status / text (single Chinese character searches supported) / taxonomy tree / date / location, or inspect full-size crops, originals, and EXIF in the fullscreen Lightbox.
+3. Click **确认 AI 识别正确** or **修正鸟种名称** (single or multi-select batch edit). A progress overlay prevents duplicate submissions while database records, archived filenames, and EXIF metadata are updated.
 
-From a source checkout with the environment active, run the following command to process the configured sources. For a date-limited run, set the date range on the administration page.
+From a source checkout, CLI batch runs support both folder selection and historical date-range filtering:
 
 ```powershell
+# Full / incremental scan of all enabled sources
 python src/pipeline_runner.py
+
+# Specific folders (--no-recursive disables subfolder recursion)
+python src/pipeline_runner.py --folders "D:/BirdPhotos/Originals/20261001" --no-recursive
+
+# Date range filter (YYYYMMDD; cannot combine with --folders)
+python src/pipeline_runner.py --start-date 20260101 --end-date 20260131
 ```
 
 ## Cull a JPEG burst
 
-Open **选片** (Culling) from the gallery. Choose an enabled source and optionally a subfolder. A blank subfolder scans the entire source recursively. Start with a single shoot on a large NAS. Choose the maximum gap between adjacent frames and the maximum group duration. Five seconds and thirty seconds are useful initial values. Open the completed analysis under **已保存的分析** (Saved analyses).
+Open **选片** (`/culling`) from the gallery. Pick an enabled source and optional subfolder, adjust max gap (seconds) and max burst span (seconds), and start analysis. Reopen saved analyses from the sidebar:
 
-| On-screen mode | What you get |
-| --- | --- |
-| 稳妥推荐 — Conservative | Up to three recommendations per group. Groups with a large difference in subject scale may be left for manual comparison. |
-| 辅助比较 — Compare candidates | Ordered candidates and cautions for you to review. |
-| 宽松推荐（实验） — Permissive (experimental) | Up to three suggestions even when subject scales differ. Check the crops before choosing. |
-
-The largest detected bird is the default scoring subject. Under **查看／改选评分主体**, pick a different existing box and apply to rescore that photo. If no bird was detected, review the full image. Use the side-by-side crop view at 100% for native pixels. Small differences can be visually indistinguishable. RAW is outside the current culling workflow.
-
-Save **保留** (Keep), **待定** (Undecided), or **拒绝** (Reject) and optional notes per photo. Group mode overrides do not alter these decisions. You can split a selection into a new group or merge two or more groups. Edits create a revision and preserve the parent for inspection. Saved decisions follow the same file version across reruns. A new analysis does not automatically inherit a manually chosen subject or revised grouping.
-
-Closing the page leaves a running analysis active. Stopping waits for the current image. A compatible cached score is reused when the full file hash, version, and analysis settings match. WingScribe still reads and decodes the JPEG, so a NAS rerun can take time.
-
-### Quarantine and restore on Windows
-
-A saved Reject decision leaves the file in place. To move it, open **预览拒绝原片清单** (Preview rejected originals), review the paths and count, then confirm. Only explicitly rejected JPEGs in the selected result qualify. The destination is `.wingscribe-quarantine/<operation-id>/` on the same source, preserving relative paths. Keep the database and quarantine directory together for recovery.
-
-Check each item's result. A file lock or disconnected share can leave a partially completed operation. Restore access and use the reconcile/retry action for unfinished items. In **隔离历史** (Quarantine history), preview the restore list before confirming. An occupied destination must be resolved first. Previously archived crops are retained. There is no permanent-delete or empty-quarantine action.
+- Keyboard navigation (`←`/`→`, `1`/`2`/`3`, `Space`/`B`/`K`/`U`/`R`), synchronized 100% zoom/pan, and A-B blink comparison, with auto-saving **保留** (Keep), **待定** (Undecided), **拒绝** (Reject) decisions, subject-box overrides, and group split/merge revisions.
+- **Keepers -> Recognize & Archive**: Click **识别并归档保留片** (`run_from_culling`) to send kept photos straight into YOLO box reuse (skipping `blur_threshold` filtering) and BioCLIP/Dongniao archiving.
+- **Quarantine & Restore**: Click **预览拒绝原片清单** to review rejected original JPEGs, then confirm moving them into `.wingscribe-quarantine/<operation-id>/` on the same source. Items can be restored back to their original paths from **隔离历史**.
 
 ## Species catalogue and migration
 
-New libraries use AviList v2025b with 11,131 species. The catalogue includes scientific and English names. Chinese display names come from IOC 15.1 where scientific names match; unmatched entries fall back to the scientific name. Use the [catalogue manifest](../../data/references/avilist-v2025b.json) for attribution, source hashes and the CC BY 4.0 license. Matching a name alone does not resolve the historical scope of a split or merged species.
+WingScribe 3.0.2 defaults to **AviList v2026** (11,172 species; see [avilist-v2026.json](../../data/references/avilist-v2026.json)) and restores **Avibase China filtering** (**1,539 species** combining CN, Taiwan, Hong Kong, and Macau checklists; see [china-avilist-v2026.json](../../data/references/china-avilist-v2026.json)).
 
-For an existing IOC library, stop all writers and run the preview on a database copy. From the repository root with the source environment active:
+- `recognition.region_filter: auto` uses global candidates if a photo's location text matches the foreign dictionary (`config/dictionaries/foreign_countries.txt`), and China candidates otherwise (including blank/Unknown). `china` forces China; `global` or legacy `null` forces all 11,172 species. Regional restriction applies only to `local` inference (`dongniao` rejects `china`/`auto` explicitly).
+- Previewing regional recheck on an existing DB (read-only): `python -m scripts.preview_regional_recheck --database data/db/wingscribe.db --output data/backups/regional-preview.json` (on installed Windows runtime: `.\python\python.exe scripts/preview_regional_recheck.py ...`).
+
+To migrate an older database explicitly (stop the server first):
 
 ```powershell
+# From 2.3.1 / unversioned IOC database (preview then apply):
 python scripts/migrate_avilist.py --database data/db/wingscribe.db --report data/backups/avilist-preview.json
 python scripts/migrate_avilist.py --database data/db/wingscribe.db --apply --backup-dir data/backups --report data/backups/avilist-migration.json
+
+# From 3.0.0 / 3.0.1 AviList-v2025b database:
+python scripts/migrate_avilist.py --database data/db/wingscribe.db --upgrade-from AviList-v2025b --apply --backup-dir data/backups --report data/backups/avilist-2026-upgrade.json
 ```
 
-Review the first report before running the second command. Migration keeps historical photo labels and records legacy names for review. For rollback, stop the application, keep a copy of the current database, and restore the report's `pre_schema_backup` to the original database path. A region list with no matching taxonomy version falls back to the full candidate set.
-
-## Source installation and recognition API
-
-Install uv and ExifTool, then follow the [source commands in the README](../../README.en.md#run-from-source). On Linux, activate with `source .venv/bin/activate`. The lock covers Windows and Linux. For Windows source runs, you can set `$env:EXIFTOOL_PATH = (Resolve-Path installer/tools/exiftool.exe).Path`. Run `python -m pytest` in the activated development environment. The main code areas are `src/core`, `src/recognition`, `src/metadata`, `src/storage`, `src/application`, and `src/web`.
-
-| Service | Command | Local single-image route |
-| --- | --- | --- |
-| Full Web UI | `python src/web/app.py --host 127.0.0.1 --port 8000` | `POST /api/recognition/recognize` |
-| Standalone recognition | `python src/recognition_service.py` | `POST /api/recognize` |
-
-Start one service per port. Open `/docs` on the running service for its request schema. For example, send the following JSON body using a path readable by the **server**:
-
-```json
-{"platform":"local","image_path":"D:/BirdPhotos/Originals/example.jpg","top_k":5,"timeout":60}
-```
-
-Supply exactly one image source. The local adapter accepts a server path or raw Base64. `top_k` ranges from 1 to 20 and `timeout` from 1 to 300 seconds. The full Web service also accepts `POST /api/recognition/batch` with an `images` array of up to 1,000 requests. Poll `/api/recognition/batch/{batch_id}` and `/api/recognition/batch/{batch_id}/result`. These API batch jobs are held in memory. Persisted photo scan jobs are separate. Cloud adapters have separate credential schemas and have not undergone live service acceptance for this release.
-
-### Command-line culling and maintenance
-
-From the source environment, this example runs culling on a single local shoot using a dedicated test database. The gap and span values are in seconds. Run from the repository root and substitute your own paths.
-
-```powershell
-python scripts/run_culling.py --source "D:/BirdPhotos/TestShoot" --db "D:/BirdPhotos/TestDB/culling.db" --backup-dir "D:/BirdPhotos/TestDB/backups" --model "installer/models/yolo26n.pt" --device cpu --gap 5 --span 30
-```
-
-For development, the dependency versions are locked in `uv.lock`. Install one hardware variant per environment. Run `python -m pytest` for the full suite or `python -m pytest tests/test_path_parser.py -v` for path parsing. Windows package sources are in `installer/`. The installer build instructions and version-specific engineering verification logs are in the [Chinese documentation index](../README.md).
-
-### Location dictionaries and optional backends
-
-The read-only `POST /api/location/preview` endpoint accepts a JSON object with a `locations` array of 1–100 strings. It can use `config/dictionaries/location_aliases.yaml` and `config/dictionaries/china_admin_divisions.csv`. Use the supplied `.example` files as format examples. Specific aliases take priority; ambiguous entries can use parent folder text to disambiguate. Previewing a location leaves the stored location and recognition results unchanged.
-
-The batch photo pipeline reads `recognition.mode` (`local`, `api` or `dongniao`). For the latter two, the corresponding `recognition.api` or `recognition.dongniao` section carries `url` and `key`. The separate REST adapters use `cloud.*` entries in the secrets file. Local recognition is the tested path. Treat remote services as optional integrations requiring their own validation.
+All migrations preserve existing photo labels and manual corrections untouched, archive prior taxonomy tables/history, and create verified SQLite backups (`pre_schema_backup` / `backup_path`).
 
 ## Troubleshooting
 
 | Symptom | What to check |
 | --- | --- |
-| First run shows settings or processing returns HTTP 409 | Fill in valid source and output paths, save, restart. Inspect existing YAML for syntax errors. |
-| First identification takes much longer than the next | Check model availability and the text-encoding log. The first run may encode all 11,131 candidate names. |
-| CUDA is unavailable or memory is exhausted | From source, run `python scripts/check_gpu.py` in the active environment. Check the driver and selected build. Select `processing.device: cpu` to run on CPU. |
-| Metadata cannot be read or written | From source, check `exiftool -ver` in the launch environment. In an installation, check `tools/` and file permissions. |
-| Images disappear after moving to a share | Confirm the configured absolute path and access from the WingScribe process's account. Reconnect the share and scan again. |
-| A reject did not move, or a restore is blocked | Review the per-item result, file hash and destination conflict in quarantine history. |
-| You need a backup | Stop writers and back up the local database directory, configuration, source photos, outputs, and any quarantine directories. A database backup contains the index, not the JPEGs. |
+| First run shows `/settings` or API returns 409 | Configure valid source + output directories, save, and restart only if port/host/DB changed. |
+| First recognition takes longer | First run may download BioCLIP2 weights and encode candidate text features once into `data/models/text_cache/*.pt`. |
+| CUDA / MPS or out-of-memory error | Lower `recognition.local.inference_batch_size` (default `16`) in `/settings`, run `python scripts/check_gpu.py`, or switch `processing.device` to `cpu`. |
+| Metadata read/write errors | Check `exiftool -ver` (or macOS Homebrew `exiftool` / Windows bundled `installer/tools/exiftool.exe`). |
+| Native browse dialog does not open | Headless/non-interactive desktop sessions automatically fall back to the built-in dark-studio Web directory picker. |
+| Need a backup | Stop active tasks and back up your SQLite database directory, `config/` files, sources, outputs, and `.wingscribe-quarantine/`. |

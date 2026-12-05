@@ -46,11 +46,67 @@
     return next;
   }
 
+  function createCorrectionController({
+    dialog,
+    body,
+    closeBtn,
+    progressEl,
+    submitFn,
+    onSuccess,
+    onError,
+    getActiveElement = () => (typeof document !== 'undefined' ? document.activeElement : null),
+  }) {
+    let busy = false;
+    function setBusy(nextBusy) {
+      busy = Boolean(nextBusy);
+      if (dialog?.setAttribute) dialog.setAttribute('aria-busy', String(busy));
+      if (body) body.inert = busy;
+      if (closeBtn) closeBtn.disabled = busy;
+      if (progressEl) {
+        progressEl.hidden = !busy;
+        if (progressEl.style) progressEl.style.display = busy ? 'flex' : 'none';
+        if (busy && typeof progressEl.focus === 'function') progressEl.focus();
+      }
+    }
+    if (dialog && typeof dialog.addEventListener === 'function') {
+      dialog.addEventListener('hide.bs.modal', (event) => {
+        if (busy && event && typeof event.preventDefault === 'function') {
+          event.preventDefault();
+        }
+      });
+    }
+    return {
+      isBusy: () => busy,
+      async run(...args) {
+        if (busy) return null;
+        const previousFocus = getActiveElement();
+        setBusy(true);
+        let succeeded = false;
+        try {
+          const result = await submitFn(...args);
+          succeeded = true;
+          setBusy(false);
+          if (typeof onSuccess === 'function') await onSuccess(result);
+          return result;
+        } catch (err) {
+          if (typeof onError === 'function') onError(err);
+          return null;
+        } finally {
+          setBusy(false);
+          if (!succeeded && previousFocus && dialog?.contains?.(previousFocus) && typeof previousFocus.focus === 'function') {
+            previousFocus.focus();
+          }
+        }
+      },
+    };
+  }
+
   const exported = {
     buildPhotosQueryParams,
     shouldTriggerSpeciesSearch,
     resolveLightboxShortcut,
     toggleSelectionSet,
+    createCorrectionController,
   };
 
   if (typeof module !== 'undefined' && module.exports) {
@@ -96,6 +152,64 @@
 
   let lightboxModalInst = null;
   let editModalInst = null;
+  let correctionController = null;
+
+  function ensureCorrectionController() {
+    if (correctionController) return correctionController;
+    const dialog = $('species-edit-modal');
+    correctionController = createCorrectionController({
+      dialog,
+      body: dialog ? dialog.querySelector('.modal-body') : null,
+      closeBtn: dialog ? dialog.querySelector('.btn-close') : null,
+      progressEl: $('correction-progress'),
+      submitFn: async ({ ctx, scientificName, chineseName }) => {
+        if (ctx.mode === 'batch') {
+          const res = await fetchJson('/api/photos/batch_update_label', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              photo_ids: ctx.photoIds,
+              scientific_name: scientificName,
+              chinese_name: chineseName,
+            }),
+          });
+          return { mode: 'batch', res, chineseName };
+        }
+        const res = await fetchJson('/api/update_label', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            photo_id: ctx.photoIds[0],
+            scientific_name: scientificName,
+            chinese_name: chineseName,
+          }),
+        });
+        return { mode: 'single', res, chineseName };
+      },
+      onSuccess: async ({ mode, res, chineseName }) => {
+        if (mode === 'batch') {
+          toast(
+            res.failed_count > 0
+              ? `已修正 ${res.updated_count} 张，${res.failed_count} 张失败`
+              : `已成功批量修正 ${res.updated_count} 张为「${chineseName}」`,
+            res.failed_count > 0 ? 'warning' : 'success'
+          );
+          state.selectedIds.clear();
+        } else {
+          toast(`已修正为「${chineseName}」`, 'success');
+        }
+        editModalInst?.hide();
+        await Promise.all([refreshCurrentView(), loadTaxonomyTree()]);
+        if (isModalOpen('lightbox-modal')) {
+          renderLightboxCurrent();
+        }
+      },
+      onError: (err) => {
+        toast(`未能确认保存结果，请先刷新核对后再决定是否重试：${err.message}`, 'danger');
+      },
+    });
+    return correctionController;
+  }
 
   function $(id) {
     return document.getElementById(id);
@@ -808,6 +922,7 @@
     if (!editModalInst && root.bootstrap?.Modal) {
       editModalInst = new root.bootstrap.Modal($('species-edit-modal'));
     }
+    ensureCorrectionController();
     state.editContext = ctx;
     $('species-modal-title').textContent = ctx.mode === 'batch'
       ? `批量修正 ${ctx.photoIds.length} 张照片的鸟种`
@@ -848,44 +963,7 @@
   async function submitSpeciesUpdate(scientificName, chineseName) {
     const ctx = state.editContext;
     if (!ctx || !ctx.photoIds.length) return;
-    try {
-      if (ctx.mode === 'batch') {
-        const res = await fetchJson('/api/photos/batch_update_label', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            photo_ids: ctx.photoIds,
-            scientific_name: scientificName,
-            chinese_name: chineseName,
-          }),
-        });
-        toast(
-          res.failed_count > 0
-            ? `已修正 ${res.updated_count} 张，${res.failed_count} 张失败`
-            : `已成功批量修正 ${res.updated_count} 张为「${chineseName}」`,
-          res.failed_count > 0 ? 'warning' : 'success'
-        );
-        state.selectedIds.clear();
-      } else {
-        await fetchJson('/api/update_label', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            photo_id: ctx.photoIds[0],
-            scientific_name: scientificName,
-            chinese_name: chineseName,
-          }),
-        });
-        toast(`已修正为「${chineseName}」`, 'success');
-      }
-      editModalInst?.hide();
-      await Promise.all([refreshCurrentView(), loadTaxonomyTree()]);
-      if (isModalOpen('lightbox-modal')) {
-        renderLightboxCurrent();
-      }
-    } catch (err) {
-      toast(`更新鸟种失败：${err.message}`, 'danger');
-    }
+    await ensureCorrectionController().run({ ctx, scientificName, chineseName });
   }
 
   function syncViewModeButtons() {

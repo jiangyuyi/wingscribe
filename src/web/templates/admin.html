@@ -45,7 +45,7 @@
                 <div class="d-flex justify-content-between align-items-center mb-1">
                     <span class="small ws-muted">已选目录：</span>
                     <div class="d-flex align-items-center gap-2">
-                        <span class="small text-info" id="selected-count">已选 0 个目录</span>
+                        <span class="small text-info" id="selected-count">0 个包含入口，0 个排除目录</span>
                         <button id="clear-folders-btn" type="button" class="btn btn-sm btn-outline-secondary py-0">清空选择</button>
                     </div>
                 </div>
@@ -63,6 +63,10 @@
                 <input type="checkbox" id="recursive-folders" class="form-check-input" checked>
                 <span class="form-check-label small">包含子目录</span>
             </label>
+            <div class="small text-info mt-2" id="folder-selection-hint">
+                递归模式：勾选包含整棵子树，取消子目录可排除；半选表示部分包含。勾选父目录后，排除子目录不会排除父目录直属照片。
+                两种模式分别保留选择，切换后请核对上方清单。
+            </div>
         </div>
 
         <div class="d-flex justify-content-between align-items-center mb-2">
@@ -124,5 +128,6 @@
 {% endblock %}
 
 {% block extra_scripts %}
-<script src="/lib/js/admin.js?v=20261205"></script>
+<script src="/lib/folder_selection.js"></script>
+<script src="/lib/js/admin.js?v=20261205-2"></script>
 {% endblock %}

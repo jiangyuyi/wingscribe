@@ -17,6 +17,7 @@
 | 模块职责与数据流 | [架构](development/architecture.md) |
 | 原片、分析和任务存储边界 | [存储契约](development/asset-catalogue.md) |
 | 当前状态、已知问题与后续路线 | [项目状态](development/status.md) |
+| 版本发布记录 | [3.0.2 发布说明](releases/3.0.2.md)、[3.0.1 发布说明](releases/3.0.1.md)、[3.0.0 升级指南](user/upgrade-3.md) |
 | 开发、测试与文档维护规则 | [贡献指南](development/contributing.md) |
 | 锁定开发环境 | [锁定开发环境](development/environment.md) |
 | Windows 构建与验收 | [安装器构建](../installer/README.md)、[统一验收清单](development/release-checklist.md) |

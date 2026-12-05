@@ -25,7 +25,7 @@
 | `SOLUTION_Chinese_Taxonomy.md` | 删除旧文件：提取实际导入流程至 docs/user/taxonomy.md，移除不存在的修复脚本与过时计数 |
 | `docs/installer-plan.md` | 删除旧文件：早期 CPU-only/PyInstaller 草案已被现有双安装器替代，使用 installer/README.md |
 | `.github/plans/dual-installer-plan.md` | 删除旧文件：双安装器已经实现，旧 CUDA 11.8 计划删除，以构建脚本与构建指南为准 |
-| `docs/云端识别与分离部署方案.md` | 删除旧文件：旧伪代码、Docker 与认证设计移除；实际接口整理至 docs/reference/recognition-api.md，未实现项转入 status.md |
+| `docs/云端识别与分离部署方案.md` | 删除旧文件：旧伪代码、Docker 与认证设计移除；该独立识别接口文档已随系统瘦身移入 `docs/archive/reference/recognition-api.md`，未实现项转入 status.md |
 | `docs/release-checklist-cpu.md` | 删除旧文件：并入 docs/development/release-checklist.md |
 | `docs/release-checklist-gpu.md` | 删除旧文件：GPU 专项并入 docs/development/release-checklist.md |
 | `installer/assets/README.md` | 删除旧文件：未引用的占位素材要求删除，实际图标来源写入 installer/README.md |

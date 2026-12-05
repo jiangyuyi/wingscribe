@@ -2,13 +2,13 @@
 
 所有源码命令从仓库根目录执行。使用 Python 3.11/3.12；Windows 安装包内置 Python，无需另建虚拟环境。
 
-旧版用户请先阅读[3.0.0 升级指南](upgrade-3.md)。
+旧版用户（2.3.1 或 3.0.0/3.0.1）请先阅读[升级指南](upgrade-3.md)。
 
 ## Windows 安装包
 
 从 [项目发布页](https://github.com/jiangyuyi/wingscribe/releases) 选择 `WingScribe-Setup-CPU-<版本>.exe` 或 `WingScribe-Setup-GPU-<版本>.exe`。GPU 包包含 CUDA 12.8 版 PyTorch，面向 NVIDIA CUDA 显卡；实际兼容性需结合驱动和 [发布验收](../development/release-checklist.md) 检查。
 
-安装后通过快捷方式或安装目录的 `scripts/start_web.bat` 启动。启动程序直接使用内置 Python，不复制开发机 venv。打开 `/settings` 配置源目录与输出目录。首次本地推理可能需要下载 BioCLIP 权重，下载量与所选模型有关。
+安装后通过快捷方式或安装目录的 `scripts/start_web.bat` 启动（就绪后会自动打开浏览器，未配置时跳转 `/settings`，已配置进入 `/`）。启动程序直接使用内置 Python，不复制开发机 venv。打开 `/settings` 配置源目录、输出目录与数据库路径（新安装默认预填用户数据目录，卸载后保留；支持新建或选择已有数据库文件）。首次本地识别采用镜像直连并支持 BioCLIP2 断点续传与 SHA-256 校验，下载量与所选模型有关。
 
 ## 源码安装
 
@@ -25,7 +25,7 @@ uv sync --locked --extra cpu
 
 > **跨平台说明**：当前锁定文件覆盖 Windows / Linux；macOS 可按 [macOS 部署指南](macos.md) 使用 `uv venv` + `uv pip install` 运行（支持 Apple Silicon MPS）。原生 `.dmg` 打包仍在后续规划中。
 
-新空库使用随项目附带的 AviList v2025b 名录；已有 IOC 库按 [分类数据指南](taxonomy.md) 先预览、备份，再显式迁移。模型预下载入口为 `python scripts/download_model.py`；所下载模型与生产选择应分别核对。
+新空库使用随项目附带的 AviList v2026 名录；已有 IOC 或 v2025b 库按 [分类数据指南](taxonomy.md) 先预览、备份，再显式迁移。模型预下载入口为 `python scripts/download_model.py`；所下载模型与生产选择应分别核对。
 
 ## Windows 安装包的 VC++ 前置依赖
 
@@ -74,6 +74,17 @@ python src/pipeline_runner.py --folders "D:/Photos/Birds/20260320" --no-recursiv
 
 备份脚本位于 `scripts/backup_db.ps1` 和 `scripts/backup_db.sh`；执行前查看参数及目标目录。数据库备份不等于照片备份。
 
+
+### 按文件夹选择处理范围
+
+`/admin` 任务管理页当前仅展示按目录选择（“按日期范围”UI 入口已在当前版本隐藏），树形目录保持按需展开，勾选目录不会立即读取所有子目录：
+
+- 开启 **包含子目录**：勾选父目录包含整棵子树，之后展开的子目录会继承选中。取消某个子目录会排除该子树，父目录显示半选 `−`；父目录直属照片仍会处理。
+- 可以在排除的目录内重新勾选更深目录；以最近一层明确的选择为准。再次勾选父目录清除其下排除项，取消父目录取消整棵子树。
+- 关闭递归时，每个目录独立选择，只处理其直属照片。递归和非递归分别保留选择，切换后核对上方“包含/排除”清单。
+- 折叠和重新展开不丢选择；已经加载的目录使用缓存。没有展开的目录同样受父目录规则约束，扫描时新出现的子目录也会继承规则。仅勾选若干已加载子项，不会据此推断未知的整个父目录已全选。
+
+启动确认会列出排除目录，任务先统一扫描枚举再以固定总数展示处理进度。页面刷新后临时选择重置，任务开始后的规则保存在该任务参数中，不因之后勾选变化而改变正在运行的任务。
 
 ### 任务状态与停止
 

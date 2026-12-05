@@ -1,6 +1,7 @@
 import base64
 import json
 from types import SimpleNamespace
+import os
 
 import pytest
 
@@ -116,3 +117,24 @@ def test_list_filesystem_entries_and_fs_list_route_work_even_before_config(tmp_p
     assert root_res.json()['roots']
     assert sub_res.status_code == 200
     assert [e['name'] for e in sub_res.json()['entries']] == ['2026_beijing', 'sample.pt']
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='Windows native dialog initialization')
+@pytest.mark.parametrize('kind,initial', [('file', ''), ('save', ''), ('save', r'C:\new-database\birds.db')])
+def test_windows_file_picker_initializes_before_cancel(monkeypatch, kind, initial):
+    # Exercise the real PowerShell and WinForms setup without opening a window.
+    monkeypatch.setattr(native_picker, 'SCRIPT', native_picker.SCRIPT.replace(
+        '$dialog.ShowDialog($owner)', '[System.Windows.Forms.DialogResult]::Cancel'))
+    assert native_picker.choose_path(kind, '选择数据库', initial, 'db|sqlite') is None
+
+
+def test_database_picker_supports_new_file(web_app, monkeypatch):
+    from fastapi.testclient import TestClient
+    from src.web import config_service
+    calls = []
+    monkeypatch.setattr(config_service, 'open_file_dialog', lambda *args: calls.append(args) or 'D:/new/birds.db')
+    with TestClient(web_app.app) as client:
+        result = client.post('/api/config/browse_file', params={
+            'title': '数据库', 'initial_path': '', 'file_types': 'db|sqlite', 'save': True})
+    assert result.json() == {'path': 'D:/new/birds.db'}
+    assert calls == [('数据库', '', 'db|sqlite', True)]

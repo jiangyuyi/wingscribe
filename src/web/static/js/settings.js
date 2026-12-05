@@ -53,8 +53,9 @@
       'paths.output.write_back_to_source': Boolean(getPath(config, 'paths.output.write_back_to_source', false)),
       'paths.db_path': String(getPath(config, 'paths.db_path', 'data/db/wingscribe.db')),
       'paths.taxonomy_catalogue_path': String(
-        getPath(config, 'paths.taxonomy_catalogue_path', 'data/references/avilist-v2025b.csv')
+        getPath(config, 'paths.taxonomy_catalogue_path', 'data/references/avilist-v2026.csv')
       ),
+      'paths.china_catalogue_path': String(getPath(config, 'paths.china_catalogue_path', '')),
       'paths.references_path': String(getPath(config, 'paths.references_path', 'data/references')),
       'paths.model_cache_dir': String(getPath(config, 'paths.model_cache_dir', 'data/models')),
       'paths.china_list_taxonomy_version': String(getPath(config, 'paths.china_list_taxonomy_version', '')),
@@ -91,7 +92,7 @@
     document.getElementById('advanced-panel').classList.toggle('d-none', isBasic);
   }
 
-  async function validatePath(path, type, badgeEl) {
+  async function validatePath(path, type, badgeEl, fieldKey = '') {
     const trimmed = (path || '').trim();
     if (!trimmed) {
       badgeEl.textContent = '';
@@ -108,8 +109,13 @@
         return;
       }
       if (!data.exists) {
-        badgeEl.textContent = type === 'directory' ? '路径不存在（若为输出目录或可自动创建，请确认盘符可访问）' : '文件不存在';
-        badgeEl.className = 'small mt-1 text-warning';
+        if (type === 'file' && fieldKey === 'paths.db_path') {
+          badgeEl.textContent = '将在使用数据库时创建文件，请确保所在本机目录可写';
+          badgeEl.className = 'small mt-1 ws-muted';
+        } else {
+          badgeEl.textContent = type === 'directory' ? '路径不存在（若为输出目录或可自动创建，请确认盘符可访问）' : '文件不存在';
+          badgeEl.className = 'small mt-1 text-warning';
+        }
         return;
       }
       if (type === 'directory' && !data.is_directory) {
@@ -133,6 +139,7 @@
   let browseInFlight = false;
   let webPickerState = {
     kind: 'folder',
+    save: false,
     fileTypes: '',
     currentPath: '',
     selectedPath: '',
@@ -160,6 +167,12 @@
     goBtn.addEventListener('click', () => {
       loadWebPickerDir(pathInput.value.trim());
     });
+    pathInput.addEventListener('input', () => {
+      if (webPickerState.kind === 'file' && webPickerState.save) {
+        const typed = pathInput.value.trim();
+        confirmBtn.disabled = !typed || typed === webPickerState.currentPath;
+      }
+    });
     pathInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
@@ -167,9 +180,10 @@
       }
     });
     confirmBtn.addEventListener('click', () => {
+      const typed = pathInput.value.trim();
       const picked = webPickerState.kind === 'folder'
-        ? (pathInput.value.trim() || webPickerState.currentPath)
-        : webPickerState.selectedPath;
+        ? (typed || webPickerState.currentPath)
+        : (webPickerState.selectedPath || (webPickerState.save && typed !== webPickerState.currentPath ? typed : ''));
       if (!picked) return;
       modal.hide();
       if (typeof webPickerState.onSelected === 'function') {
@@ -288,22 +302,23 @@
     }
   }
 
-  function openWebPathBrowser(kind, currentVal, onSelected, fileTypes = '') {
+  function openWebPathBrowser(kind, currentVal, onSelected, fileTypes = '', options = {}) {
     const modal = ensureWebPickerWired();
     if (!modal) {
       toast('当前页面未能初始化目录浏览器，请直接在输入框粘贴路径。', 'warning');
       return;
     }
     webPickerState.kind = kind === 'file' ? 'file' : 'folder';
+    webPickerState.save = Boolean(options.save);
     webPickerState.fileTypes = fileTypes || '';
     webPickerState.onSelected = onSelected;
     document.getElementById('path-browser-title').textContent =
-      webPickerState.kind === 'folder' ? '选择文件夹（网页目录浏览器）' : '选择文件（网页文件浏览器）';
+      options.title || (webPickerState.kind === 'folder' ? '选择文件夹（网页目录浏览器）' : '选择文件（网页文件浏览器）');
     modal.show();
     loadWebPickerDir(currentVal || '');
   }
 
-  async function browsePath(kind, currentVal, onSelected, fileTypes = 'csv|db|pt') {
+  async function browsePath(kind, currentVal, onSelected, fileTypes = 'csv|db|pt', options = {}) {
     if (browseInFlight) {
       toast('正在等待上一次路径选择，请稍候…', 'info');
       return;
@@ -312,25 +327,26 @@
     try {
       const endpoint = kind === 'folder' ? '/api/config/browse_folder' : '/api/config/browse_file';
       const params = new URLSearchParams({
-        title: kind === 'folder' ? '选择文件夹' : '选择文件',
+        title: options.title || (kind === 'folder' ? '选择文件夹' : '选择文件'),
         initial_path: currentVal || '',
       });
       if (kind === 'file') {
         params.set('file_types', fileTypes);
+        if (options.save) params.set('save', 'true');
       }
       const data = await fetchJson(`${endpoint}?${params.toString()}`, { method: 'POST' });
       if (data.fallback === 'web' || data.error) {
         if (data.error) {
           toast(data.error, 'info');
         }
-        openWebPathBrowser(kind, currentVal, onSelected, kind === 'file' ? fileTypes : '');
+        openWebPathBrowser(kind, currentVal, onSelected, kind === 'file' ? fileTypes : '', options);
         return;
       }
       if (data.path) {
         onSelected(data.path);
       }
     } catch (_) {
-      openWebPathBrowser(kind, currentVal, onSelected, kind === 'file' ? fileTypes : '');
+      openWebPathBrowser(kind, currentVal, onSelected, kind === 'file' ? fileTypes : '', options);
     } finally {
       browseInFlight = false;
     }
@@ -522,7 +538,7 @@
       state.draft.values[spec.fullKey] = input.value;
       if (statusBadge && spec.browse) {
         clearTimeout(timer);
-        timer = setTimeout(() => validatePath(input.value, spec.browse, statusBadge), 350);
+        timer = setTimeout(() => validatePath(input.value, spec.browse, statusBadge, spec.fullKey), 350);
       }
     });
 
@@ -540,9 +556,10 @@
               (picked) => {
                 input.value = picked;
                 state.draft.values[spec.fullKey] = picked;
-                validatePath(picked, spec.browse, statusBadge);
+                validatePath(picked, spec.browse, statusBadge, spec.fullKey);
               },
-              spec.fileTypes || 'csv|db|pt'
+              spec.fileTypes || 'csv|db|pt',
+              { save: Boolean(spec.save), title: spec.browseTitle }
             ),
         },
         icon(spec.browse === 'directory' ? 'folder' : 'file'),
@@ -551,7 +568,7 @@
       col.appendChild(el('div', { className: 'input-group input-group-sm' }, input, btn));
       col.appendChild(statusBadge);
       if (input.value) {
-        validatePath(input.value, spec.browse, statusBadge);
+        validatePath(input.value, spec.browse, statusBadge, spec.fullKey);
       }
     } else {
       col.appendChild(input);
@@ -600,6 +617,17 @@
         kind: 'bool',
         switchText: '允许写回原始照片 EXIF/IPTC（慎用）',
         help: '同时约束自动流水线与图库人工校对；默认关闭以保护原片哈希与连拍缓存。',
+      },
+      {
+        fullKey: 'paths.db_path',
+        label: 'SQLite 数据库路径（改后需重启）',
+        required: true,
+        browse: 'file',
+        save: true,
+        browseTitle: '选择或新建数据库文件',
+        fileTypes: 'db|sqlite',
+        fullWidth: true,
+        help: '本机 SQLite 数据库；新安装默认保存在用户数据目录，卸载后保留。可选择已有文件或新建文件（照片可在 NAS 上）。',
       },
     ]);
 
@@ -699,15 +727,17 @@
         label: '地域物种过滤',
         kind: 'select',
         options: [
-          { value: 'auto', label: 'auto（按文件夹名自动切换）' },
-          { value: 'china', label: 'china（仅中国鸟种）' },
-          { value: 'null', label: '全球鸟种名录（不限制）' },
+          { value: 'auto', label: 'auto（命中国外词典用全球，其余含未知用中国）' },
+          { value: 'china', label: 'china（固定使用 Avibase 中国 1,539 种）' },
+          { value: 'global', label: 'global（AviList v2026 全球 11,172 种）' },
+          { value: 'null', label: 'null（同全球名录，不限制）' },
         ],
+        help: '中国候选基于 Avibase 中国并集（1,539 种）且与 AviList v2026 绑定；仅支持 local 模式。',
       },
       {
         fullKey: 'paths.china_list_taxonomy_version',
-        label: '中国鸟种名录版本校验',
-        help: '启用 AviList 时需填写 AviList-v2025b 才会应用 china 过滤；留空安全回退全名录。',
+        label: '旧版中国名单兼容字段',
+        help: '历史兼容字段，当前中国范围以内置 china-avilist-v2026 或自定义 china_catalogue_path 为准。',
       },
       {
         fullKey: 'recognition.top_k',
@@ -751,17 +781,18 @@
         ],
       },
       {
-        fullKey: 'paths.db_path',
-        label: 'SQLite 数据库路径（改后需重启）',
-        browse: 'file',
-        fileTypes: 'db|sqlite',
-        help: '建议留在本地磁盘；照片可在挂载的 NAS 上。',
-      },
-      {
         fullKey: 'paths.taxonomy_catalogue_path',
         label: 'AviList 物种名录 CSV',
         browse: 'file',
         fileTypes: 'csv',
+        help: '留空使用内置 AviList v2026 CSV；自定义文件需附带同名 JSON 校验文件。',
+      },
+      {
+        fullKey: 'paths.china_catalogue_path',
+        label: '中国候选名录 CSV',
+        browse: 'file',
+        fileTypes: 'csv',
+        help: '留空使用内置 Avibase 中国并集（1,539 种）；自定义 CSV 需附同名 JSON。',
       },
       {
         fullKey: 'paths.references_path',

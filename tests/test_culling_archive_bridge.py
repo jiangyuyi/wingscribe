@@ -67,7 +67,7 @@ def _build_lightweight_pipeline(db_path: Path, config_override: dict, detect_moc
         "processing": config_override["processing"],
         "recognition": {
             "mode": "local",
-            "region_filter": "all",
+            "region_filter": "global",
             "top_k": 3,
             "alternatives_threshold": 70,
             "low_confidence_threshold": 60,

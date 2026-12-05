@@ -1,9 +1,54 @@
 'use strict';
 
-(function () {
-  const { el, toast, fetchJson } = window.WS;
+(function (root) {
+  function applyTaskStatus(task, doc = typeof document !== 'undefined' ? document : null) {
+    if (!doc || !task) return { ended: false };
+    const stateEl = doc.getElementById('task-state');
+    const startBtn = doc.getElementById('start-btn');
+    const stopBtn = doc.getElementById('stop-btn');
+    const container = doc.getElementById('progress-container');
+    const bar = doc.getElementById('progress-bar');
+    const progressText = doc.getElementById('progress-text');
+    const progressPercent = doc.getElementById('progress-percent');
 
-  const MAX_LOG_LINES = 5000;
+    const running = Boolean(task.is_running);
+    const label = STATE_LABELS[task.state] || task.state || '未知';
+    if (stateEl) {
+      stateEl.textContent = task.error ? `${label}：${task.error}` : label;
+    }
+    if (startBtn) {
+      startBtn.disabled = running;
+      startBtn.textContent = running ? '⏳ 处理中…' : '▶ 开始处理';
+    }
+    if (stopBtn) {
+      stopBtn.disabled = !running || task.state === 'stopping';
+      stopBtn.textContent = task.state === 'stopping' ? '正在停止…' : '■ 停止任务';
+    }
+
+    if (running) {
+      if (task.phase === 'scanning' || task.phase === 'initializing') {
+        if (container) container.classList.remove('d-none');
+        if (progressText) {
+          progressText.textContent =
+            task.phase === 'scanning' ? '正在扫描所有所选目录，文件总数尚未确定' : '正在初始化';
+        }
+        if (progressPercent) progressPercent.textContent = '—';
+        if (stateEl && task.state !== 'stopping' && task.phase === 'scanning') {
+          stateEl.textContent = '正在扫描，完成统计后开始处理';
+        }
+      } else if (task.total > 0) {
+        if (container) container.classList.remove('d-none');
+        const percent = Math.min(100, Math.round((task.processed / task.total) * 100));
+        if (bar) bar.style.width = `${percent}%`;
+        if (progressText) progressText.textContent = `${task.processed}/${task.total}`;
+        if (progressPercent) progressPercent.textContent = `${percent}%`;
+      }
+    }
+
+    const ended = ['completed', 'stopped', 'failed', 'interrupted'].includes(task.state);
+    return { running, ended };
+  }
+
   const STATE_LABELS = {
     idle: '空闲中',
     starting: '正在初始化任务…',
@@ -15,12 +60,34 @@
     interrupted: '上次处理已中断，可重新扫描续跑',
   };
 
+  const adminHelpers = { applyTaskStatus, STATE_LABELS };
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = adminHelpers;
+  }
+  root.WSAdminHelpers = adminHelpers;
+
+  if (typeof document === 'undefined' || !root.WS) {
+    return;
+  }
+
+  const { el, toast, fetchJson } = root.WS;
+
+  const MAX_LOG_LINES = 5000;
+
   let ws = null;
   let pollTimer = null;
   let lastTaskKey = '';
   let lastRunning = false;
   const selectedFolders = new Set();
+  const recursiveSelection = typeof root.WingScribeFolderSelection === 'function'
+    ? new root.WingScribeFolderSelection()
+    : null;
   const childrenCache = {};
+
+  function showProgress() {
+    const container = document.getElementById('progress-container');
+    if (container) container.classList.remove('d-none');
+  }
 
   function appendLog(text, colorClass = '') {
     const consoleBox = document.getElementById('console');
@@ -64,7 +131,7 @@
     ws.onmessage = (event) => {
       const match = String(event.data).match(/\[PROGRESS\]\s*(\d+)\/(\d+)/);
       if (match) {
-        updateProgress(parseInt(match[1], 10), parseInt(match[2], 10));
+        // Status polling is authoritative; replayed logs may be stale.
         return;
       }
       appendLog(event.data);
@@ -156,10 +223,41 @@
     }
   }
 
+  function recursiveFolderMode() {
+    const box = document.getElementById('recursive-folders');
+    return box ? box.checked : true;
+  }
+
+  function folderSelectionPayload() {
+    if (recursiveFolderMode() && recursiveSelection) {
+      return recursiveSelection.payload();
+    }
+    return { paths: Array.from(selectedFolders).sort(), excluded_paths: [] };
+  }
+
+  function refreshFolderChecks() {
+    for (const checkbox of document.querySelectorAll('#folder-tree .folder-checkbox')) {
+      const state = (recursiveFolderMode() && recursiveSelection)
+        ? recursiveSelection.state(checkbox.value)
+        : { checked: selectedFolders.has(checkbox.value), indeterminate: false };
+      checkbox.checked = state.checked;
+      checkbox.indeterminate = state.indeterminate;
+      checkbox.setAttribute('aria-checked', state.indeterminate ? 'mixed' : String(state.checked));
+      if (checkbox.parentElement) {
+        checkbox.parentElement.classList.toggle('selected', state.checked || state.indeterminate);
+      }
+    }
+  }
+
   function updateSelectedPaths() {
-    const paths = Array.from(selectedFolders).sort();
-    document.getElementById('selected-paths').value = paths.join('\n');
-    document.getElementById('selected-count').textContent = `已选 ${paths.length} 个目录`;
+    const selection = folderSelectionPayload();
+    document.getElementById('selected-paths').value = selection.paths
+      .map((path) => `包含：${path}`)
+      .concat(selection.excluded_paths.map((path) => `排除：${path}`))
+      .join('\n');
+    document.getElementById('selected-count').textContent =
+      `${selection.paths.length} 个包含入口，${selection.excluded_paths.length} 个排除目录`;
+    refreshFolderChecks();
   }
 
   function renderFolderTree(nodes, container) {
@@ -173,12 +271,11 @@
     for (const node of nodes) {
       const li = el('li');
       const row = el('div', { className: 'folder-row' });
-      const hasCached = Array.isArray(childrenCache[node.path]) && childrenCache[node.path].length > 0;
 
       const arrow = el('span', {
         className: 'folder-arrow',
-        dataset: { loaded: hasCached ? 'true' : 'false' },
-      }, hasCached ? '▼' : '▶');
+        dataset: { loaded: 'false' },
+      }, '▶');
 
       arrow.addEventListener('click', async (e) => {
         e.stopPropagation();
@@ -191,13 +288,22 @@
         }
         if (arrow.dataset.loaded !== 'false') return;
         arrow.textContent = '…';
+        arrow.dataset.loaded = 'loading';
         try {
-          const data = await fetchJson(`/api/pipeline/folders/${encodeURIComponent(node.path)}`);
+          let data;
+          if (Object.prototype.hasOwnProperty.call(childrenCache, node.path)) {
+            data = { children: childrenCache[node.path] };
+          } else {
+            data = await fetchJson(`/api/pipeline/folders/${encodeURIComponent(node.path)}`);
+            if (data.error) throw new Error(data.error);
+            childrenCache[node.path] = data.children || [];
+          }
           if (data.children && data.children.length > 0) {
             childrenCache[node.path] = data.children;
             const childHost = el('div', { className: 'folder-children' });
             renderFolderTree(data.children, childHost);
             li.appendChild(childHost);
+            refreshFolderChecks();
             arrow.textContent = '▼';
             arrow.dataset.loaded = 'true';
           } else {
@@ -206,22 +312,23 @@
           }
         } catch (err) {
           arrow.textContent = '▶';
+          arrow.dataset.loaded = 'false';
+          row.title = `目录加载失败，点击箭头重试：${err.message}`;
           toast(`展开目录失败：${err.message}`, 'warning');
         }
       });
 
       const checkbox = el('input', {
         type: 'checkbox',
-        className: 'form-check-input m-0',
+        className: 'form-check-input m-0 folder-checkbox',
         value: node.path,
-        checked: selectedFolders.has(node.path),
+        'aria-label': node.name,
       });
-      if (selectedFolders.has(node.path)) {
-        row.classList.add('selected');
-      }
 
       checkbox.addEventListener('change', () => {
-        if (checkbox.checked) {
+        if (recursiveFolderMode() && recursiveSelection) {
+          recursiveSelection.set(node.path, checkbox.checked);
+        } else if (checkbox.checked) {
           selectedFolders.add(node.path);
           row.classList.add('selected');
         } else {
@@ -242,6 +349,7 @@
       ul.appendChild(li);
     }
     container.appendChild(ul);
+    refreshFolderChecks();
   }
 
   async function loadFolderTree() {
@@ -266,29 +374,16 @@
 
   async function refreshTaskState() {
     const stateEl = document.getElementById('task-state');
-    const startBtn = document.getElementById('start-btn');
-    const stopBtn = document.getElementById('stop-btn');
     let running = false;
 
     try {
       const task = await fetchJson('/api/pipeline/status');
-      running = Boolean(task.is_running);
+      const status = applyTaskStatus(task);
+      running = Boolean(status.running);
       lastRunning = running;
 
-      const label = STATE_LABELS[task.state] || task.state || '未知';
-      stateEl.textContent = task.error ? `${label}：${task.error}` : label;
-
-      startBtn.disabled = running;
-      startBtn.textContent = running ? '⏳ 处理中…' : '▶ 开始处理';
-      stopBtn.disabled = !running || task.state === 'stopping';
-      stopBtn.textContent = task.state === 'stopping' ? '正在停止…' : '■ 停止任务';
-
-      if (running && task.total > 0) {
-        updateProgress(task.processed, task.total);
-      }
-
       const key = `${task.task_id}:${task.state}`;
-      if (key !== lastTaskKey && ['completed', 'stopped', 'failed', 'interrupted'].includes(task.state)) {
+      if (key !== lastTaskKey && status.ended) {
         loadHistory();
         loadStats();
         hideProgress();
@@ -303,23 +398,33 @@
 
   async function startPipeline() {
     const startBtn = document.getElementById('start-btn');
-    const paths = Array.from(selectedFolders);
+    const selection = folderSelectionPayload();
+    const paths = selection.paths;
     if (paths.length === 0) {
       toast('请至少选择一个目录', 'warning');
       return;
     }
-    const recursive = document.getElementById('recursive-folders').checked;
-    if (!confirm(`确认开始处理选中的 ${paths.length} 个目录${recursive ? '（包含子目录）' : ''}？`)) return;
+    const recursive = recursiveFolderMode();
+    const msg = `确认开始处理选中的 ${paths.length} 个目录${recursive ? '（包含子目录）' : ''}？` +
+      (selection.excluded_paths.length
+        ? `\n排除以下目录（更深的显式包含入口仍生效）：\n${selection.excluded_paths.join('\n')}`
+        : '');
+    if (!confirm(msg)) return;
 
     startBtn.disabled = true;
     startBtn.textContent = '⏳ 启动中…';
+    showProgress();
     appendLog('=== 请求按目录启动批量处理 ===', 'text-warning');
 
     try {
       const data = await fetchJson('/api/pipeline/start_by_folders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ paths, recursive }),
+        body: JSON.stringify({
+          paths,
+          recursive,
+          excluded_paths: selection.excluded_paths,
+        }),
       });
       if (data.status === 'error') {
         toast(data.message || '启动失败', 'danger');
@@ -395,9 +500,11 @@
     document.getElementById('clear-console-btn').addEventListener('click', clearConsole);
     document.getElementById('clear-folders-btn').addEventListener('click', () => {
       selectedFolders.clear();
+      if (recursiveSelection) recursiveSelection.rules.clear();
       updateSelectedPaths();
       loadFolderTree();
     });
+    document.getElementById('recursive-folders').addEventListener('change', updateSelectedPaths);
     document.getElementById('rebuild-stats-btn').addEventListener('click', rebuildStats);
     document.getElementById('reset-system-btn').addEventListener('click', resetSystem);
     document.addEventListener('visibilitychange', () => {
@@ -410,4 +517,4 @@
     loadHistory();
     loadStats();
   });
-})();
+})(typeof window !== 'undefined' ? window : globalThis);

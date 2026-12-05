@@ -13,7 +13,7 @@ from fastapi import FastAPI, Request, HTTPException, WebSocket
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional, List
 
 # Add project root to path for imports
@@ -67,6 +67,7 @@ class StartPipelineRequest(BaseModel):
 class StartPipelineByFoldersRequest(BaseModel):
     paths: List[str]
     recursive: bool = True
+    excluded_paths: List[str] = Field(default_factory=list)
 
 class ConfigItem(BaseModel):
     key: str
@@ -888,10 +889,19 @@ class WebRuntime:
             return {"error": str(e), "path": None, "fallback": "web"}
 
 
-    async def browse_file_api(self, title: str = "选择文件", initial_path: str = "", file_types: str = "csv|db|pt"):
+    async def browse_file_api(
+        self,
+        title: str = "选择文件",
+        initial_path: str = "",
+        file_types: str = "csv|db|pt",
+        save: bool = False,
+    ):
         """API endpoint to open file selection dialog"""
         try:
-            file_path = await asyncio.to_thread(self.open_file_dialog, title, initial_path, file_types)
+            if save:
+                file_path = await asyncio.to_thread(config_service.open_file_dialog, title, initial_path, file_types, True)
+            else:
+                file_path = await asyncio.to_thread(self.open_file_dialog, title, initial_path, file_types)
             return {"path": file_path}
         except Exception as e:
             return {"error": str(e), "path": None, "fallback": "web"}

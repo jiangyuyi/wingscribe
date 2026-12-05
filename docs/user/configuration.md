@@ -23,8 +23,9 @@
 | `sources` | 定义需要扫描图片的源目录（**必填，绝对路径**）。 | 见下文 |
 | `output.root_dir` | 处理后图片的保存目录（**必填，绝对路径**）。 | `D:/Photos/Birds/Output` |
 | `references_path` | 参考数据目录（相对于项目根目录）。 | `data/references` |
-| `db_path` | SQLite 数据库文件路径（相对于项目根目录）。 | `data/db/wingscribe.db` |
-| `taxonomy_catalogue_path` | 固定版本 AviList CSV 名录路径（相对于项目根目录）。 | `data/references/avilist-v2025b.csv` |
+| `db_path` | SQLite 数据库文件路径；新安装默认预填用户数据目录（如 `%LOCALAPPDATA%\WingScribe\data\wingscribe.db`），源码运行默认 `data/db/wingscribe.db`。 | `data/db/wingscribe.db` |
+| `taxonomy_catalogue_path` | 固定版本 AviList CSV 名录路径（相对于项目根目录）。 | `data/references/avilist-v2026.csv` |
+| `china_catalogue_path` | 中国候选 CSV 及同名 JSON；留空使用内置、固定校验的 Avibase 地域并集（1,539 种）。 | `data/references/china-avilist-v2026.csv` |
 | `model_cache_dir` | 模型缓存目录，存放下载的 YOLO、BioCLIP 等模型文件（相对于项目根目录）。 | `data/models` |
 
 #### 源目录定义 (`sources`)
@@ -92,7 +93,7 @@ paths:
 | 参数 | 描述 | 选项 |
 | :--- | :--- | :--- |
 | `mode` | 使用的识别引擎。 | `local` (BioCLIP 本地), `dongniao` (懂鸟 API) |
-| `region_filter` | 候选词过滤器。启用 AviList 名录时需在 `paths.china_list_taxonomy_version` 声明匹配版本才生效，否则安全回退全球候选。 | `null` (全球), `china` (仅中国分布), `auto` |
+| `region_filter` | 推理前限定候选。`auto`：地点命中国外名称词典用全球，其余（含未知）用中国；`china` 固定中国；`global`/旧 `null` 全球。中国 1,539 种，全球 11,172 种，适配 AviList v2026。实际范围见任务日志（仅支持 `local`）。 | 默认 `auto`；可选 `china`、`global`、`null` |
 | `top_k` | 保存的备选物种数量。 | `5` |
 | `alternatives_threshold` | 如果首选结果置信度高于此值 (0-100)，Web 界面将不显示备选建议（认为非常可信）。 | `70` |
 | `low_confidence_threshold` | 低于此分数的匹配将被标记为"不确定"。 | `60` |
@@ -169,7 +170,7 @@ paths:
   # 以下路径相对于项目根目录
   references_path: data/references
   db_path: data/db/wingscribe.db
-  taxonomy_catalogue_path: data/references/avilist-v2025b.csv
+  taxonomy_catalogue_path: data/references/avilist-v2026.csv
   model_cache_dir: data/models
 
 processing:
@@ -216,7 +217,7 @@ paths:
   # 以下路径相对于项目根目录
   references_path: data/references
   db_path: data/db/wingscribe.db
-  taxonomy_catalogue_path: data/references/avilist-v2025b.csv
+  taxonomy_catalogue_path: data/references/avilist-v2026.csv
   model_cache_dir: data/models
 
 processing:
@@ -269,3 +270,9 @@ web:
 - **路径浏览与无桌面回退**：点击设置页“浏览”按钮时，在交互式 Windows 桌面下会置顶弹出系统目录/文件选择框；若运行在后台非交互会话、无图形桌面或弹窗异常环境，会自动切换为内置暗房网页目录浏览器（`GET /api/config/fs_list`），可直接浏览本地盘符、挂载 NAS 及常见扩展名文件。
 
 保存会校验启用的源目录、输出目录和端口，并采用原子替换。若现有 YAML 语法或字段结构损坏，请先手动修复该文件；设置页会显示错误，不会覆盖损坏文件。源照片目录暂不可访问时会告警，请检查 NAS 连接。
+
+
+数据库路径可选择已有 SQLite 文件，也可在选择窗口输入新的文件名。选择动作填入路径，保存设置并重启后使用该文件。取消选择保留原输入，留空使用安装目录下 `data/db/wingscribe.db`。请选本机可写目录。
+
+
+首次安装时，“数据库路径”显示在基础设置，默认预填 `%LOCALAPPDATA%\WingScribe\data\wingscribe.db` 的完整路径，保存在当前用户本机数据目录。卸载器只清理安装载荷，这份数据库保留。已有配置沿用原路径，缺省或空的旧路径显示原安装目录中的 `data/db/wingscribe.db`，读取设置不会移动文件。

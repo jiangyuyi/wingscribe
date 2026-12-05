@@ -4,16 +4,17 @@
 
 面向鸟类摄影的本地照片识别与整理工具：扫描照片目录，检测和裁切鸟体，识别物种，写入元数据，并通过 Web 图库进行人工校对。
 
-这是一个个人开源项目。[3.0.0 发布说明](docs/releases/3.0.0.md) · [从 2.3.1 升级](docs/user/upgrade-3.md) · [文档总览](docs/README.md) · [安装与使用](docs/user/getting-started.md) · [配置](docs/user/configuration.md) · [项目状态与路线图](docs/development/status.md)
+这是一个开源个人项目；文档按当前仓库实现整理，早期方案、实验结果与离线评测保留在历史归档中。
+
+[3.0.2 发布说明](docs/releases/3.0.2.md) · [从旧版升级](docs/user/upgrade-3.md) · [文档总览](docs/README.md) · [安装与使用](docs/user/getting-started.md) · [配置](docs/user/configuration.md) · [项目状态与路线](docs/development/status.md)
 
 ## 当前能力
 
-- JPEG 连拍自动分组，支持辅助比较、每组最多三张推荐、手动标记及预览后隔离恢复。
-- 按日期或目录扫描、YOLO 检测、裁切和可配置质量检查。
-- 本地 BioCLIP2（支持 BioCLIP v1 / BioCLIP 2.5 实验选项）与懂鸟 API 识别、Top-K 候选、AviList v2025b 分类及人工确认记录。
-- JPEG 连拍分组选片与同来源可恢复隔离。
-- 图库筛选、原图/裁切图对照、人工校对、按模板归档和 EXIF/IPTC/XMP 写入。
-- 本地磁盘及操作系统挂载的 NAS；SQLite 数据库（WAL 模式）。
+- JPEG 连拍自动分组，支持辅助比较、每组最多三张推荐、双图同步缩放/闪烁对比、手动标记，以及选片保留直通识别归档与预览后可恢复隔离。
+- `/admin` 按目录树批量扫描（支持子树排除与双阶段固定总数进度），YOLO26n 检测、裁切、可配置质量检查与实时日志。
+- 本地 BioCLIP2（支持自动断点续传与 SHA-256 校验、文本特征磁盘缓存，及 BioCLIP v1 / 2.5 实验选项）与懂鸟 API 识别、Top-K 候选、AviList v2026（11,172 种）全球名录与 Avibase 中国区域范围（1,539 种）过滤。
+- 离线暗房 Web UI（深浅色主题切换）：图库筛选、灯箱 EXIF 面板、单张/批量人工校对、按模板归档与 EXIF/IPTC/XMP 写入。
+- Windows CPU / NVIDIA CUDA 12.8、macOS Apple Silicon（MPS）源码部署，支持本机磁盘与挂载 NAS；SQLite 数据库（WAL 模式）。
 
 ## 开始使用
 

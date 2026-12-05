@@ -9,7 +9,7 @@ from pathlib import Path
 
 import yaml
 
-from src.utils.settings import first_run_defaults, shape_errors, with_defaults
+from src.utils.settings import first_run_defaults, new_user_defaults, shape_errors, with_defaults
 from src.utils.config_loader import load_config, validate_paths_config
 
 
@@ -85,7 +85,7 @@ def _save_secrets(base_dir: Path, secrets_payload: dict) -> None:
 def get_config(base_dir: Path, definition_provider):
     config_path = base_dir / "config" / "settings.yaml"
     result = {
-        "config": first_run_defaults(),
+        "config": new_user_defaults(),
         "definition": definition_provider(),
         "is_first_run": not config_path.exists(),
         "secrets_meta": _read_secrets_meta(base_dir),
@@ -97,7 +97,10 @@ def get_config(base_dir: Path, definition_provider):
         current = {} if current is None else current
         if shape_errors(current):
             raise ValueError("Invalid configuration shape")
-        result["config"] = current
+        displayed = current
+        if not current.get('paths', {}).get('db_path'):
+            displayed.setdefault('paths', {})['db_path'] = str((base_dir / 'data/db/wingscribe.db').absolute())
+        result["config"] = displayed
     except (OSError, ValueError, yaml.YAMLError):
         result["error"] = "配置文件格式错误或无法读取，请修复 settings.yaml 后重试；原文件未修改。"
     return result
@@ -108,14 +111,15 @@ def save_config(req, base_dir: Path, set_nested_value):
     existed = config_path.exists()
     try:
         current = (yaml.safe_load(config_path.read_text(encoding="utf-8"))
-                   if existed else first_run_defaults())
+                   if existed else new_user_defaults())
         current = {} if current is None else current
         if shape_errors(current):
             raise ValueError("Invalid configuration shape")
     except (OSError, ValueError, yaml.YAMLError):
         return {"status": "error", "error": "原配置无法读取或格式错误，请先修复 settings.yaml；原文件未修改。"}
 
-    old_db_path = current.get("paths", {}).get("db_path", "")
+    default_legacy_db = str((base_dir / "data/db/wingscribe.db").absolute())
+    old_db_path = (current.get("paths", {}).get("db_path") or "") or (default_legacy_db if existed else "")
     old_host = current.get("web", {}).get("host", "127.0.0.1")
     old_port = current.get("web", {}).get("port", 8000)
     try:
@@ -130,7 +134,6 @@ def save_config(req, base_dir: Path, set_nested_value):
                     raise ValueError("Invalid boolean")
                 value = value.lower() in ("true", "yes", "1", "on")
             set_nested_value(current, f"{item.section}.{item.key}", value)
-
         sources_payload = getattr(req, "sources", None)
         if sources_payload is not None:
             normalized_sources = []
@@ -148,6 +151,11 @@ def save_config(req, base_dir: Path, set_nested_value):
                 normalized_sources.append(entry)
             current.setdefault("paths", {})["sources"] = normalized_sources
 
+        if not current.get('paths', {}).get('db_path'):
+            current.setdefault('paths', {})['db_path'] = (
+                str((base_dir / 'data/db/wingscribe.db').absolute())
+                if existed else new_user_defaults()['paths']['db_path']
+            )
         current = with_defaults(current)
         valid, errors = validate_paths_config(current)
         if not valid:
@@ -299,12 +307,12 @@ def open_folder_dialog(title: str, initial_dir: str = "") -> str:
     return result["path"]
 
 
-def open_file_dialog(title: str, initial_file: str = "", file_types: str = "") -> str:
+def open_file_dialog(title: str, initial_file: str = "", file_types: str = "", save: bool = False) -> str:
     if sys.platform == 'win32':
         from src.web import native_picker
         if not native_picker.is_interactive_desktop():
             raise RuntimeError("当前服务运行在后台非交互桌面会话中，已切换为网页目录浏览器。")
-        return native_picker.choose_path('file', title, initial_file, file_types)
+        return native_picker.choose_path('save' if save else 'file', title, initial_file, file_types)
     result = {"path": None, "error": None}
 
     def _run_dialog():
@@ -322,7 +330,8 @@ def open_file_dialog(title: str, initial_file: str = "", file_types: str = "") -
                     if ft:
                         filetypes.append((ft, f"*.{ft}"))
 
-            file = filedialog.askopenfilename(
+            picker = filedialog.asksaveasfilename if save else filedialog.askopenfilename
+            file = picker(
                 title=title,
                 initialfile=initial_file or None,
                 filetypes=filetypes if filetypes else [("All Files", "*.*")],
@@ -448,9 +457,9 @@ async def browse_folder_api(title: str = "选择文件夹", initial_path: str = 
         return {"error": str(exc), "path": None, "fallback": "web"}
 
 
-async def browse_file_api(title: str = "选择文件", initial_path: str = "", file_types: str = "xlsx|xls"):
+async def browse_file_api(title: str = "选择文件", initial_path: str = "", file_types: str = "csv|db|pt", save: bool = False):
     try:
-        file_path = await asyncio.to_thread(open_file_dialog, title, initial_path, file_types)
+        file_path = await asyncio.to_thread(open_file_dialog, title, initial_path, file_types, save)
         return {"path": file_path}
     except Exception as exc:
         return {"error": str(exc), "path": None, "fallback": "web"}

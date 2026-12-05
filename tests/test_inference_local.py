@@ -8,7 +8,7 @@ import pytest
 import torch
 from PIL import Image
 
-from src.recognition.inference_local import LocalBirdRecognizer
+from src.recognition.inference_local import LocalBirdRecognizer, RecognitionCancelledError
 from src.recognition.model_registry import get_model_spec
 
 
@@ -386,3 +386,101 @@ def test_score_embeddings_validates_feature_dimensions():
 
     with pytest.raises(ValueError, match="1D or 2D"):
         recognizer.score_embeddings(torch.ones((1, 1, 2)), ["sparrow"])
+
+
+def test_text_features_persist_to_disk_and_reload_across_instances(tmp_path: Path):
+    def _build(cache_dir: Path, encode_fn):
+        rec = LocalBirdRecognizer.__new__(LocalBirdRecognizer)
+        rec.device = "cpu"
+        rec.model_id = "hf-hub:imageomics/bioclip-2"
+        rec.model_type_slug = "bioclip-2"
+        rec.model_spec = get_model_spec("bioclip-2")
+        rec.text_cache_dir = cache_dir
+        rec.text_batch_size = 2
+        rec.stop_checker = None
+        rec._memory_profile_enabled = False
+        rec.cached_labels = None
+        rec.cached_text_features = None
+        rec.model = _FakeModel()
+        rec.model.encode_text = encode_fn
+        rec.tokenizer = lambda labels: torch.eye(len(labels), 4, dtype=torch.float32)
+        return rec
+
+    cache_dir = tmp_path / "text_cache"
+    labels = ["sparrow", "robin", "magpie"]
+    calls_first = {"n": 0}
+
+    def encode_first(tokens):
+        calls_first["n"] += 1
+        return tokens.float() + 1.0
+
+    rec1 = _build(cache_dir, encode_first)
+    feat1 = rec1._get_text_features(labels)
+    assert calls_first["n"] == 2  # 3 labels with batch_size=2 -> 2 batches
+    assert list(cache_dir.glob("bioclip-2_*.pt"))
+
+    calls_second = {"n": 0}
+
+    def encode_second(tokens):
+        calls_second["n"] += 1
+        raise AssertionError("encode_text should not run on disk cache hit")
+
+    rec2 = _build(cache_dir, encode_second)
+    feat2 = rec2._get_text_features(labels)
+    assert calls_second["n"] == 0
+    assert feat2.dtype == torch.float32
+    assert feat2.shape == feat1.shape
+    assert torch.allclose(feat1, feat2, atol=1e-2)
+
+
+def test_text_features_corrupted_disk_cache_falls_back_to_encoding(tmp_path: Path):
+    rec = LocalBirdRecognizer.__new__(LocalBirdRecognizer)
+    rec.device = "cpu"
+    rec.model_id = "hf-hub:imageomics/bioclip-2"
+    rec.model_type_slug = "bioclip-2"
+    rec.model_spec = get_model_spec("bioclip-2")
+    rec.text_cache_dir = tmp_path / "text_cache"
+    rec.text_batch_size = 64
+    rec._memory_profile_enabled = False
+    rec.cached_labels = None
+    rec.cached_text_features = None
+    rec.model = _FakeModel()
+    rec.tokenizer = lambda labels: torch.tensor([[1.0, 0.0], [0.0, 1.0]], dtype=torch.float32)
+
+    cache_path = rec._text_cache_path(["sparrow", "robin"])
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    cache_path.write_bytes(b"corrupted-not-a-tensor")
+
+    features = rec._get_text_features(["sparrow", "robin"])
+    assert rec.model.encode_text_calls == 1
+    assert features.shape == (2, 2)
+
+
+def test_text_features_logs_progress_and_stops_cooperatively(tmp_path: Path, caplog):
+    rec = LocalBirdRecognizer.__new__(LocalBirdRecognizer)
+    rec.device = "cpu"
+    rec.model_id = "hf-hub:imageomics/bioclip-2"
+    rec.model_type_slug = "bioclip-2"
+    rec.model_spec = get_model_spec("bioclip-2")
+    rec.text_cache_dir = tmp_path / "text_cache"
+    rec.text_batch_size = 1
+    rec._memory_profile_enabled = False
+    rec.cached_labels = None
+    rec.cached_text_features = None
+    rec.model = _FakeModel()
+    rec.tokenizer = lambda labels: torch.eye(len(labels), 3, dtype=torch.float32)
+
+    step = {"count": 0}
+
+    def stop_on_second():
+        step["count"] += 1
+        return step["count"] >= 2
+
+    rec.stop_checker = stop_on_second
+
+    with caplog.at_level(logging.INFO):
+        with pytest.raises(RecognitionCancelledError):
+            rec._get_text_features(["sparrow", "robin", "magpie"])
+
+    assert any("Encoding text labels: 1/3" in r.message for r in caplog.records)
+    assert list(rec.text_cache_dir.glob("*")) == []

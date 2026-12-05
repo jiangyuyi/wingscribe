@@ -25,7 +25,7 @@ from src.metadata.taxonomy_catalogue import ensure_taxonomy, current_release
 from src.core.detector import BirdDetector
 from src.core.quality import QualityEvaluator, QualityResult
 from src.core.processor import ImageProcessor
-from src.recognition.inference_local import LocalBirdRecognizer
+from src.recognition.inference_local import LocalBirdRecognizer, RecognitionCancelledError
 from src.recognition.inference_dongniao import DongniaoRecognizer
 from src.metadata.exif_writer import ExifWriter
 from src.utils.config_loader import load_config, validate_paths_config
@@ -389,11 +389,18 @@ class WingScribePipeline:
 
         if mode == 'local':
             conf = rec_config.get('local', {})
+            model_cache_dir = self.config.get('paths', {}).get('model_cache_dir') or 'data/models'
+            cache_dir_path = Path(model_cache_dir)
+            if not cache_dir_path.is_absolute():
+                cache_dir_path = Path(PROJECT_ROOT) / cache_dir_path
             self.recognizer = LocalBirdRecognizer(
                 model_name=conf.get('model_type', 'bioclip-2'),
                 device=self.device,
-                hf_mirror=hf_mirror
+                hf_mirror=hf_mirror,
             )
+            self.recognizer.text_batch_size = conf.get('batch_size')
+            self.recognizer.text_cache_dir = cache_dir_path / 'text_cache'
+            self.recognizer.stop_checker = self._should_stop
         elif mode == 'dongniao':
             conf = rec_config.get('dongniao', {})
             self.recognizer = DongniaoRecognizer(
@@ -433,6 +440,11 @@ class WingScribePipeline:
                 if 'catalogue_detection' in item:
                     item['catalogue_detection']['result']['candidates'] = results
                 self._archive_item(item, results, alt_threshold, low_conf_threshold)
+        except RecognitionCancelledError:
+            for item in items:
+                try: os.remove(item['crop_path'])
+                except: pass
+            raise
         except Exception as e:
             logging.error(f"Batch processing failed: {e}", exc_info=True)
             for item in items:

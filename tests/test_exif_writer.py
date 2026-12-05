@@ -133,13 +133,33 @@ class TestExifWriterExiftoolNotFound:
     """Test exiftool not found scenario."""
 
     @patch('shutil.which')
-    def test_write_metadata_exiftool_not_found(self, mock_which):
+    def test_write_metadata_exiftool_not_found(self, mock_which, tmp_path, monkeypatch):
         """Test handling when exiftool is not found."""
         mock_which.return_value = None
+        monkeypatch.delenv("EXIFTOOL_PATH", raising=False)
+        monkeypatch.setattr("src.metadata.exif_writer.APP_ROOT", tmp_path)
 
         writer = ExifWriter("exiftool")
         result = writer.write_metadata("/tmp/test.jpg", {"XPTitle": "Test"})
         assert result is False
+
+    @patch('shutil.which', return_value=None)
+    def test_resolve_exiftool_finds_repo_bundled_binary(self, _mock_which, tmp_path, monkeypatch):
+        """Fallback resolves bundled installer/tools/exiftool.exe and prefers tools/exiftool.exe."""
+        monkeypatch.delenv("EXIFTOOL_PATH", raising=False)
+        monkeypatch.setattr("src.metadata.exif_writer.APP_ROOT", tmp_path)
+
+        repo_bin = tmp_path / "installer" / "tools" / "exiftool.exe"
+        repo_bin.parent.mkdir(parents=True)
+        repo_bin.write_bytes(b"stub")
+
+        writer = ExifWriter("exiftool")
+        assert writer._resolve_exiftool() == str(repo_bin)
+
+        packaged_bin = tmp_path / "tools" / "exiftool.exe"
+        packaged_bin.parent.mkdir(parents=True)
+        packaged_bin.write_bytes(b"stub")
+        assert writer._resolve_exiftool() == str(packaged_bin)
 
 
 @pytest.mark.usefixtures('resolved_exiftool')

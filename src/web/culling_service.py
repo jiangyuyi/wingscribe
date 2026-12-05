@@ -45,29 +45,32 @@ class CullingWeb:
         self.store.initialize(backup_dir=backups)
 
     def _detector(self):
+        from src.core.detector import BirdDetector
+
         processing = self.runtime.config['processing']
         path = Path(processing['yolo_model'])
         if not path.is_absolute():
             path = self.runtime.BASE_DIR/path
         if not path.is_file():
             raise ValueError('本地检测模型不存在，请检查设置中的模型路径')
-        import torch
-        device = processing.get('device','auto')
-        if device == 'auto':
-            device = 'cuda' if torch.cuda.is_available() else 'cpu'
+        device = processing.get('device', 'auto')
         with path.open('rb') as stream:
-            sha = hashlib.file_digest(stream,'sha256').hexdigest()
-        model = None
+            sha = hashlib.file_digest(stream, 'sha256').hexdigest()
+        pool = getattr(self.runtime, 'model_pool', None)
+        if pool is not None:
+            detector = pool.get_detector(str(path), confidence=0.5, device=device, factory=BirdDetector)
+        else:
+            detector = BirdDetector(str(path), confidence=0.5, device=device)
+
         def detect(frame):
-            nonlocal model
             import numpy as np
-            from ultralytics import YOLO
-            if model is None:
-                model = YOLO(str(path))
-            predictions = model.predict(source=np.ascontiguousarray(frame.pixels[:,:,::-1]),
-                conf=0.5, classes=[14], imgsz=640, device=device, verbose=False)
-            return [box.xyxy[0].tolist() for r in predictions for box in r.boxes]
-        return detect, dict(sha256=sha,imgsz=640,confidence=0.5,classes=[14],device=device)
+            return detector.detect_boxes(
+                np.ascontiguousarray(frame.pixels[:, :, ::-1]),
+                confidence=0.5,
+                imgsz=640,
+            )
+
+        return detect, dict(sha256=sha, imgsz=640, confidence=0.5, classes=[14], device=detector.device)
 
     def start(self, source, relative, gap, span):
         root = self.directory(source,relative)

@@ -511,3 +511,94 @@ def test_text_features_logs_progress_and_stops_cooperatively(tmp_path: Path, cap
 
     assert any("Encoding text labels: 1/3" in r.message for r in caplog.records)
     assert list(rec.text_cache_dir.glob("*")) == []
+
+
+def test_init_auto_selects_mps_when_stable(monkeypatch):
+    monkeypatch.setattr("torch.cuda.is_available", lambda: False)
+    monkeypatch.setattr("src.recognition.inference_local._check_mps_stable", lambda: True)
+    monkeypatch.setattr(LocalBirdRecognizer, "_load_model", lambda self: None)
+
+    recognizer = LocalBirdRecognizer(model_name="bioclip-2", device="auto")
+    assert recognizer.device == "mps"
+
+
+def test_predict_batch_falls_back_to_cpu_on_mps_error():
+    recognizer = LocalBirdRecognizer.__new__(LocalBirdRecognizer)
+    recognizer.device = "mps"
+    recognizer.model = _FakeModel()
+    recognizer.cached_text_features = object()
+    calls = {"count": 0}
+
+    def fake_do_predict_batch(image_paths, candidate_labels, top_k):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            raise RuntimeError("MPS kernel execution failed")
+        return [[{"scientific_name": "sparrow", "confidence": 0.9}]]
+
+    recognizer._do_predict_batch = fake_do_predict_batch
+    result = recognizer.predict_batch(["a.jpg"], ["sparrow"])
+    assert result == [[{"scientific_name": "sparrow", "confidence": 0.9}]]
+    assert recognizer.device == "cpu"
+    assert recognizer.model.to_calls == ["cpu"]
+
+
+def test_encode_images_chunks_by_image_batch_size(tmp_path: Path):
+    rec = LocalBirdRecognizer.__new__(LocalBirdRecognizer)
+    rec.device = "cpu"
+    rec.image_batch_size = 2
+    rec.stop_checker = None
+    rec._memory_profile_enabled = False
+    rec.preprocess = lambda img: torch.ones((3, 4, 4), dtype=torch.float32)
+
+    recorded_batches = []
+    rec.model = _FakeModel()
+
+    def fake_encode_image(image_input):
+        recorded_batches.append(image_input.shape[0])
+        return torch.tensor([[3.0, 1.0]] * image_input.shape[0], dtype=torch.float32)
+
+    rec.model.encode_image = fake_encode_image
+
+    paths = []
+    for i in range(5):
+        p = tmp_path / f"img_{i}.jpg"
+        Image.new("RGB", (8, 8)).save(p)
+        paths.append(str(p))
+
+    features = rec.encode_images(paths)
+    assert recorded_batches == [2, 2, 1]
+    assert features.shape == (5, 2)
+
+
+def test_encode_images_stops_cooperatively_mid_batch(tmp_path: Path):
+    rec = LocalBirdRecognizer.__new__(LocalBirdRecognizer)
+    rec.device = "cpu"
+    rec.image_batch_size = 2
+    rec._memory_profile_enabled = False
+    rec.preprocess = lambda img: torch.ones((3, 4, 4), dtype=torch.float32)
+
+    checks = {"n": 0}
+
+    def stop_on_second_chunk():
+        checks["n"] += 1
+        return checks["n"] >= 2
+
+    rec.stop_checker = stop_on_second_chunk
+    recorded_batches = []
+    rec.model = _FakeModel()
+
+    def fake_encode_image(image_input):
+        recorded_batches.append(image_input.shape[0])
+        return torch.tensor([[3.0, 1.0]] * image_input.shape[0], dtype=torch.float32)
+
+    rec.model.encode_image = fake_encode_image
+
+    paths = []
+    for i in range(4):
+        p = tmp_path / f"stop_{i}.jpg"
+        Image.new("RGB", (8, 8)).save(p)
+        paths.append(str(p))
+
+    with pytest.raises(RecognitionCancelledError):
+        rec.encode_images(paths)
+    assert recorded_batches == [2]

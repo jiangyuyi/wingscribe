@@ -699,3 +699,77 @@ def test_run_by_folders_stops_submitting_new_tasks_when_stop_requested(tmp_path,
     assert processed == ["a.jpg"]
     assert history[0]["processed_count"] == 1
     assert history[0]["status"] == "Stopped"
+
+
+def test_recognize_batch_chunks_by_inference_batch_size(tmp_path):
+    class FakeRecognizer:
+        def __init__(self):
+            self.chunk_lengths = []
+
+        def predict_batch(self, image_paths, candidate_labels, top_k=5):
+            self.chunk_lengths.append(len(image_paths))
+            return [[{"scientific_name": "Passer montanus", "confidence": 0.9}] for _ in image_paths]
+
+    pipeline = MockPipeline()
+    pipeline.recognizer = FakeRecognizer()
+    pipeline.inference_batch_size = 2
+    pipeline.config = {"recognition": {"top_k": 5, "alternatives_threshold": 70, "low_confidence_threshold": 60}}
+    archived = []
+    pipeline._archive_item = lambda item, results, alt, low: archived.append(item["crop_path"])
+
+    items = []
+    for i in range(5):
+        crop = tmp_path / f"crop_{i}.jpg"
+        crop.write_bytes(b"img")
+        items.append({"crop_path": str(crop)})
+
+    pipeline._recognize_batch(items, ["Passer montanus"])
+    assert pipeline.recognizer.chunk_lengths == [2, 2, 1]
+    assert len(archived) == 5
+
+
+def test_parse_cli_args_validation_and_main_routing(tmp_path, monkeypatch):
+    from src.pipeline_runner import main, parse_cli_args
+
+    parsed = parse_cli_args(["--start-date", "20260101", "--end-date", "20260131", "--skip-check"])
+    assert parsed.start_date == "20260101"
+    assert parsed.end_date == "20260131"
+    assert parsed.skip_check is True
+
+    for bad_args in (
+        ["--folders", str(tmp_path), "--start-date", "20260101"],
+        ["--start-date", "20261399"],
+        ["--start-date", "20260201", "--end-date", "20260101"],
+    ):
+        with pytest.raises(SystemExit) as exc_info:
+            parse_cli_args(bad_args)
+        assert exc_info.value.code == 2
+
+    calls = []
+
+    class FakePipeline:
+        def __init__(self, config_path):
+            self.config_path = config_path
+            self.closed = False
+            self.db = SimpleNamespace(close=lambda: setattr(self, "closed", True))
+
+        def run(self, start_date=None, end_date=None):
+            calls.append(("dates", self.config_path, start_date, end_date, self.db))
+
+        def run_by_folders(self, folder_paths, recursive=True):
+            calls.append(("folders", self.config_path, folder_paths, recursive, self.db))
+
+    monkeypatch.setattr("src.pipeline_runner.load_config", lambda path: {})
+    monkeypatch.setattr("src.pipeline_runner.check_system_dependencies", lambda cfg: True)
+    monkeypatch.setattr("src.pipeline_runner.WingScribePipeline", FakePipeline)
+
+    assert main(["--config", "cfg.yaml", "--start-date", "20260301", "--end-date", "20260305", "--skip-check"]) == 0
+    assert calls[0][:4] == ("dates", "cfg.yaml", "20260301", "20260305")
+
+    folder = tmp_path / "trip"
+    folder.mkdir()
+    assert main(["--folders", str(folder), "--no-recursive", "--skip-check"]) == 0
+    assert calls[1][:4] == ("folders", "config/settings.yaml", [str(folder.resolve())], False)
+
+    monkeypatch.setattr("src.pipeline_runner.check_system_dependencies", lambda cfg: False)
+    assert main([]) == 1

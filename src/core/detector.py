@@ -34,6 +34,29 @@ def _check_cuda_stable(max_retries: int = 3) -> bool:
 
     return False
 
+
+def _check_mps_stable(max_retries: int = 2) -> bool:
+    """Check if Apple Silicon MPS backend is actually usable."""
+    mps_backend = getattr(torch.backends, "mps", None)
+    if not (mps_backend and mps_backend.is_available()):
+        return False
+
+    for attempt in range(max_retries):
+        try:
+            test_tensor = torch.zeros(1, device="mps")
+            _ = test_tensor + 1
+            if hasattr(torch, "mps") and hasattr(torch.mps, "synchronize"):
+                torch.mps.synchronize()
+            del test_tensor
+            return True
+        except Exception as e:
+            logging.warning(f"MPS stability check failed (attempt {attempt + 1}/{max_retries}): {e}")
+            import time
+            time.sleep(0.05)
+
+    return False
+
+
 class BirdDetector:
     def __init__(self, model_path: str, confidence: float = 0.5, device: str = "auto"):
         """
@@ -50,17 +73,22 @@ class BirdDetector:
 
         # Determine device with careful checking
         if device == "auto":
-            # Multiple checks to ensure CUDA stability
             if torch.cuda.is_available():
                 logging.info("CUDA available, performing stability check...")
                 if _check_cuda_stable():
                     self.device = "cuda"
                     logging.info("CUDA confirmed stable, using CUDA")
+                elif _check_mps_stable():
+                    logging.warning("CUDA stability check failed after retries, using MPS")
+                    self.device = "mps"
                 else:
                     logging.warning("CUDA stability check failed after retries, using CPU")
                     self.device = "cpu"
+            elif _check_mps_stable():
+                self.device = "mps"
+                logging.info("MPS confirmed stable, using MPS")
             else:
-                logging.info("CUDA not available, using CPU")
+                logging.info("CUDA/MPS not available, using CPU")
                 self.device = "cpu"
         else:
             self.device = device
@@ -68,6 +96,11 @@ class BirdDetector:
         # Final verification before loading model
         if self.device == "cuda" and not torch.cuda.is_available():
             logging.warning("CUDA became unavailable between check and model load, falling back to CPU")
+            self.device = "cpu"
+        elif self.device == "mps" and not (
+            getattr(torch.backends, "mps", None) and torch.backends.mps.is_available()
+        ):
+            logging.warning("MPS became unavailable between check and model load, falling back to CPU")
             self.device = "cpu"
 
         logging.info(f"Device selected: {self.device}")
@@ -90,24 +123,54 @@ class BirdDetector:
             self._model = YOLO(self.model_path)
         logging.info(f"YOLO detector initialized on {self.device}")
 
-    def detect(self, image_path: str):
+    def detect(self, image_path: str, confidence: float | None = None):
         """
         Detect birds in the image.
         """
         with self._inference_lock:
-            return self._detect_locked(image_path)
+            return self._detect_locked(image_path, confidence=confidence)
 
-    def _detect_locked(self, image_path: str):
+    def detect_boxes(
+        self,
+        source,
+        *,
+        confidence: float | None = None,
+        imgsz: int | None = None,
+    ) -> list[list[float]]:
+        """Detect bird bounding boxes [x1, y1, x2, y2] for a path or ndarray."""
+        with self._inference_lock:
+            boxes = self._detect_locked(
+                source,
+                confidence=confidence,
+                imgsz=imgsz,
+                classes=[self.bird_class_id],
+            )
+            return [coords for coords, _ in boxes]
+
+    def _detect_locked(
+        self,
+        source,
+        *,
+        confidence: float | None = None,
+        imgsz: int | None = None,
+        classes: list[int] | None = None,
+    ):
         # Ensure model is loaded before detection
         _ = self.model
 
+        predict_kwargs = {
+            "source": source,
+            "conf": self.confidence if confidence is None else confidence,
+            "verbose": False,
+            "device": self.device,
+        }
+        if imgsz is not None:
+            predict_kwargs["imgsz"] = imgsz
+        if classes is not None:
+            predict_kwargs["classes"] = classes
+
         try:
-            results = self.model.predict(
-                source=image_path,
-                conf=self.confidence,
-                verbose=False,
-                device=self.device
-            )
+            results = self.model.predict(**predict_kwargs)
         except Exception as e:
             error_str = str(e)
             # Handle model compatibility errors - reload model once
@@ -115,29 +178,22 @@ class BirdDetector:
                 if self.reload_count < 2:  # Limit reload attempts
                     self.reload_count += 1
                     self._load_model()
-                    results = self.model.predict(
-                        source=image_path,
-                        conf=self.confidence,
-                        verbose=False,
-                        device=self.device
-                    )
+                    results = self.model.predict(**predict_kwargs)
                 else:
                     raise
-            elif "CUDA" in error_str and self.device != "cpu":
+            elif ("CUDA" in error_str or "MPS" in error_str) and self.device != "cpu":
+                logging.warning(f"{self.device.upper()} detection failed: {e}. Falling back to CPU.")
                 self.device = "cpu"
-                results = self.model.predict(
-                    source=image_path,
-                    conf=self.confidence,
-                    verbose=False,
-                    device="cpu"
-                )
+                predict_kwargs["device"] = "cpu"
+                results = self.model.predict(**predict_kwargs)
             else:
                 raise
 
+        target_classes = set(classes) if classes is not None else {self.bird_class_id}
         bird_boxes = []
         for result in results:
             for box in result.boxes:
-                if int(box.cls) == self.bird_class_id:
+                if int(box.cls) in target_classes:
                     # Convert to list of floats [x1, y1, x2, y2]
                     coords = box.xyxy[0].tolist()
                     score = float(box.conf[0])

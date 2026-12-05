@@ -59,3 +59,12 @@ test('toggleSelectionSet updates selected IDs predictably', () => {
   set = toggleSelectionSet(set, 1, true);
   assert.deepEqual(Array.from(set).sort(), [1, 3]);
 });
+
+test('frontend DOM helpers never pass ternary null literals into native Element.append()', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  for (const rel of ['../src/web/static/js/gallery.js', '../src/web/static/js/admin.js']) {
+    const src = fs.readFileSync(path.join(__dirname, rel), 'utf8');
+    assert.doesNotMatch(src, /\.append\([^)]*\?[^)]*:\s*null/);
+  }
+});

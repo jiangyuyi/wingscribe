@@ -131,10 +131,11 @@
         } else if (rangeStart.startsWith('Culling:')) {
           rangeCell.append(
             el('span', { className: 'badge bg-info text-dark me-1' }, '选片归档'),
-            el('span', null, rangeStart.replace('Culling:', '').trim()),
-            row.range_end ? el('br') : null,
-            row.range_end ? el('small', { className: 'ws-muted' }, String(row.range_end)) : null
+            el('span', null, rangeStart.replace('Culling:', '').trim())
           );
+          if (row.range_end) {
+            rangeCell.append(el('br'), el('small', { className: 'ws-muted' }, String(row.range_end)));
+          }
         } else {
           rangeCell.append(rangeStart || '全部', el('br'), el('span', { className: 'ws-muted' }, '↓'), el('br'), String(row.range_end || ''));
         }

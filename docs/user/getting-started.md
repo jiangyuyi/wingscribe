@@ -21,11 +21,9 @@ uv sync --locked --extra cpu
 .\.venv\Scripts\Activate.ps1
 ```
 
-先安装 uv。NVIDIA GPU 可选择 `uv sync --locked --extra cu128`；本机已准备的 CPU/GPU 环境及启动方式见 [环境说明](../development/environment.md)。Linux 激活环境使用 `source .venv/bin/activate`。当前锁文件只覆盖 Windows/Linux，macOS 尚未验证。
+先安装 uv。NVIDIA GPU 可选择 `uv sync --locked --extra cu128`；本机已准备的 CPU/GPU 环境及启动方式见 [环境说明](../development/environment.md)。Linux 激活环境使用 `source .venv/bin/activate`。macOS 安装、Apple Silicon MPS 加速与 Homebrew ExifTool 指引见 [macOS 部署指南](macos.md)。
 
-首次启动时无需预先准备 `config/settings.yaml`：直接执行 `python src/web/app.py --host 127.0.0.1 --port 8000` 并访问 `http://127.0.0.1:8000`，程序会自动展示设置页（默认只监听 `127.0.0.1`），填好源目录与输出目录保存即可热生效（仅修改监听地址、端口或数据库路径时需要重启）。若提前从 `config/settings.example.yaml` 复制配置，请按 [配置指南](configuration.md) 填入合法绝对路径，切勿覆盖已有配置。
-
-> **跨平台提示**：当前安装包与锁定环境覆盖 Windows / Linux；**macOS 部署支持已列入后续路线**（见 [项目状态](../development/status.md)），目前可在 macOS 上参照 Python 3.11/3.12 + `uv` + Homebrew `exiftool` 自行源码试运行。
+> **跨平台说明**：当前锁定文件覆盖 Windows / Linux；macOS 可按 [macOS 部署指南](macos.md) 使用 `uv venv` + `uv pip install` 运行（支持 Apple Silicon MPS）。原生 `.dmg` 打包仍在后续规划中。
 
 新空库使用随项目附带的 AviList v2025b 名录；已有 IOC 库按 [分类数据指南](taxonomy.md) 先预览、备份，再显式迁移。模型预下载入口为 `python scripts/download_model.py`；所下载模型与生产选择应分别核对。
 
@@ -46,10 +44,17 @@ CPU/GPU 安装器均需要 Microsoft Visual C++ x64 v14 运行库。本次干净
 
 `paths.output.write_back_to_source`（默认 `false`）统一控制自动流水线与人工校对是否将元数据写回原始照片。
 
-命令行批处理（按当前 `config/settings.yaml` 全量/增量扫描；如需指定日期范围请在管理页 `/admin` 操作）：
+命令行批处理（支持全量/增量扫描、按日期或指定目录执行）：
 
 ```powershell
+# 按当前 config/settings.yaml 扫描全部启用源
 python src/pipeline_runner.py
+
+# 按日期范围扫描（YYYYMMDD）
+python src/pipeline_runner.py --start-date 20260101 --end-date 20260131
+
+# 指定目录运行（可用 --no-recursive 关闭子目录递归，--config 指定配置文件，--skip-check 跳过环境检查）
+python src/pipeline_runner.py --folders "D:/Photos/Birds/20260320" --no-recursive
 ```
 
 ## 一键脚本说明
@@ -63,7 +68,7 @@ python src/pipeline_runner.py
 | 找不到 ExifTool | 在启动程序的同一终端验证 `exiftool -ver`；安装包检查 `tools/` |
 | 首次识别慢 | 查看模型下载及文本特征编码日志；后续会使用缓存 |
 | CUDA 不可用 | 运行 `python scripts/check_gpu.py`，核对实际 Python/PyTorch 环境；CPU wheel 不会启用 CUDA |
-| 显存不足 | 可改用 `processing.device: cpu`；当前流水线尚未实际应用 `local.inference_batch_size` 分批，不能依靠调小该字段解决 |
+| 显存不足 | 在 `/settings` 或 `config/settings.yaml` 调小 `recognition.local.inference_batch_size`（默认 `16`），或改用 `processing.device: cpu` |
 | 图片不显示或源目录不可见 | 核对绝对路径、挂载状态以及运行账户权限；多源路径见 [架构](../development/architecture.md) |
 | 中文目科属缺失 | 检查 [分类映射文件](taxonomy.md)，不要运行已删除的一次性修复脚本 |
 

@@ -1,6 +1,6 @@
 # 项目状态与后续路线
 
-更新日期：2026-11-30。此页只维护当前真实状态、已知边界与分阶段规划；历史实施日志与早期研究均已移入 `docs/archive/`（并在 Git 标签 `archive/pre-cleanup-2026-11-30` 保留全量快照）。
+更新日期：2026-12-05。此页只维护当前真实状态、已知边界与分阶段规划；历史实施日志与早期研究均已移入 `docs/archive/`（并在 Git 标签 `archive/pre-cleanup-2026-11-30` 保留全量快照）。
 
 ## 已完成的重构基础（Phase 0–2）
 
@@ -20,20 +20,23 @@
 
 ## 当前已知边界
 
-- `pyproject.toml` 中仍有历史遗留依赖（`sqlalchemy`、`PyExifTool`、`transformers`）未实际导入；需在带 `uv` 环境中同步更新 `uv.lock` 与 `scripts/export_installer_lock.py` 后一并清理。
-- `recognition.local.batch_size`（文本编码固定 512）与 `inference_batch_size` 暂未接通流水线切分批次。
-- 图库前端与选片界面尚未完成整合简化（见下方 Phase 3）。
+- `pyproject.toml` 中仍有历史遗留依赖（`sqlalchemy`、`PyExifTool`、`transformers`）未实际导入；因与 `uv.lock` / `installer/locks/manifest.json` 强绑定，需在安装有 `uv` 的环境同步更新锁文件后再一并移除（`legacy_ioc_importer.py` 已改为延迟按需导入 `pandas`）。
 
-## 后续整改路线
+## 已完成里程碑
 
-- **Phase 3 — 产品工作流与 Web UI 重做**：
-  - 简化选片页面：取消复杂分组分支树与多模式切换，改为自动保存 + 快捷键（保留/拒绝/切换）+ 恢复双图同步缩放与 A/B 闪烁对比。
-  - 打通“选片保留 → 一键识别归档”，并复用选片阶段已计算的 YOLO 检测框与主体。
-  - 统一四页 Jinja 基础模板与本地离线图标；画廊补充点击看大图灯箱（含快门/光圈/ISO/焦段）、一键确认 AI 结果、多选批量改鸟种、修复翻页丢筛选与 XSS。
-  - 管理页补回“停止任务”按钮；设置页支持多源编辑、模型选择与标签页切换不丢编辑。
-- **Phase 4 — 后端仓储与后台任务收敛**：
-  - 拆分 `IOCManager`（退役旧 Excel/pandas 导入），统一 SQLite 仓储与连接工厂。
-  - 合并流水线与选片为统一后台任务队列与共享模型实例，实现 `inference_batch_size` 与 `pipeline_runner.py` CLI 参数，并清理上述历史冗余依赖。
-- **跨平台与格式扩展（远期）**：
-  - **macOS 部署支持**（Apple Silicon MPS / ExifTool 打包与启动流程）。
-  - RAW 格式（CR3/NEF/ARW）与 RAW+JPEG 成对管理。
+- **Phase 3 — 离线暗房工作流与 Web UI 重做（已完成）**：
+  - 统一四页 `base.html` 离线暗房主题与纯本地 SVG 图标，`/settings` 支持热生效与多源编辑，`/admin` 重整任务控制与“停止任务”。
+  - 简化 `/culling` 为自动保存 + 快捷键 + 双图同步缩放/闪烁对比，并打通“识别并归档保留片”（`run_from_culling`，复用选片框并绕过模糊过滤）。
+  - 重构 `/` 画廊与鸟种图鉴，新增灯箱 EXIF 面板、一键确认、多选批量纠错、筛选状态持久化，并修复分页拼接 `null` 与 `innerHTML` 问题。
+- **Phase 4 — 后端仓储收敛、模型复用、分批推理与 macOS 文档（已完成）**：
+  - 抽取统一 SQLite 连接与备份工厂 `src/storage/sqlite_conn.py`，并修复 `CullingStore.revision_history()` 同时间戳修订排序不稳定问题。
+  - 将 `IOCManager` 拆分为 `TaxonomyRepository`、`PhotoRepository` 与延迟导入 `pandas` 的 `legacy_ioc_importer.py`，保留旧门面 100% 兼容。
+  - 引入共享 `ModelPool`（Web / 选片 / 流水线跨任务复用检测与识别模型，并在模型配置变更热加载或停机时释放），补充 Apple Silicon `MPS` 设备检测与 macOS Homebrew ExifTool 自动探测。
+  - 接通 `recognition.local.inference_batch_size` 图像分批推理、文本特征磁盘持久化缓存与可中断编码，并为 `src/pipeline_runner.py` 增加 `--config`/`--start-date`/`--end-date`/`--folders`/`--no-recursive`/`--skip-check` CLI 参数。
+  - 新增并对齐 [macOS 部署指南](../user/macos.md) 与开发/架构文档。
+
+## 后续远期路线
+
+- 在带 `uv` 的环境清理 `pyproject.toml` 历史冗余依赖并重新导出 `uv.lock` / `installer/locks/*`。
+- 原生 macOS `.dmg` 安装包制作与真机端到端验收。
+- RAW 格式（CR3/NEF/ARW）与 RAW+JPEG 成对管理。

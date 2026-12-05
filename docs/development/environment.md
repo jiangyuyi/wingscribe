@@ -2,16 +2,15 @@
 
 依赖定义在 `pyproject.toml`，精确版本及下载校验在 `uv.lock`。本阶段支持 Python 3.11/3.12、Windows/Linux；本机实际使用 Python 3.12.10。CPU 与 NVIDIA CUDA 环境必须显式选择，不能同时启用。
 
-本机已准备两套可直接使用的环境：`.venv` 为 Python 3.12.10 / CPU；`.venv-gpu` 为独立 Python 3.11.17 / CUDA 12.8。GPU 环境复用了 `installer/wheels-gpu` 中与官方锁文件 SHA-256 一致的包。Python 3.11 由 uv 安装在项目内 `.codex-tmp/python`，因此清理该目录前需重建 GPU 环境，不能把它视为可随时删除的普通临时文件。
+本机已准备两套可直接使用的环境：`.venv` 为 Python 3.12 / CPU；`.venv-gpu` 为独立 Python 3.12 / CUDA 12.8（`torch==2.10.0+cu128`），无需依赖已移除的 `.codex-tmp/` 目录。
 
 ```powershell
-# 本机 GPU 启动，保持 CPU 环境独立
-$env:EXIFTOOL_PATH = (Resolve-Path installer/tools/exiftool.exe).Path
+# 本机 GPU 启动，保持 CPU 环境独立（ExifWriter 会自动探测 PATH 或 installer/tools/exiftool.exe）
 .\.venv-gpu\Scripts\python.exe src/web/app.py --host 127.0.0.1 --port 8000
 
 # 用同一锁文件重建 GPU 环境（uv 已安装时）
 $env:UV_PROJECT_ENVIRONMENT = ".venv-gpu"
-uv sync --locked --extra cu128 --python 3.11
+uv sync --locked --extra cu128 --python 3.12
 Remove-Item Env:UV_PROJECT_ENVIRONMENT
 ```
 
@@ -35,7 +34,7 @@ uv run --locked --extra cpu python -m pytest
 
 测试通过应用工厂显式创建临时配置与数据库，不在导入时替换全局加载器；传统集成测试仅使用已经存在的 `installer/models/yolo26n.pt`，缺少权重则明确跳过，不在测试中下载模型。全部运行结果见 [实施记录](execution-log.md)。自动测试不能代替真实鸟类识别精度、NAS 实机和安装器验收。
 
-ExifTool 是独立可执行文件，Python 的 PyExifTool 包不包含它。仓库已有 `installer/tools/exiftool.exe`，开发时可设置：
+ExifTool 是独立可执行文件，Python 的 PyExifTool 包不包含它。源码开发时 `ExifWriter` 会按 `EXIFTOOL_PATH` → `PATH` → `tools/exiftool.exe` → `installer/tools/exiftool.exe`（macOS 上额外检查 `/opt/homebrew/bin/exiftool` 与 `/usr/local/bin/exiftool`）自动探测，也可以显式覆盖环境变量：
 
 ```powershell
 $env:EXIFTOOL_PATH = (Resolve-Path installer/tools/exiftool.exe).Path

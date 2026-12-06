@@ -197,7 +197,10 @@ class WingScribePipeline:
             self.total_files = 0
             self.processed_count = 0
             self._progress_callback = None
+            self._summary_callback = None
             self._stop_checker = None
+            self._summary_lock = threading.Lock()
+            self.run_summary = self._empty_run_summary()
 
             # Lazy load detector with timeout protection
             self.model_pool = model_pool
@@ -245,6 +248,55 @@ class WingScribePipeline:
     def set_progress_callback(self, callback):
         """设置进度回调函数"""
         self._progress_callback = callback
+
+    @staticmethod
+    def _empty_run_summary() -> dict[str, int]:
+        return {
+            'succeeded': 0,
+            'no_detection': 0,
+            'quality_filtered': 0,
+            'skipped': 0,
+            'failed': 0,
+        }
+
+    def _reset_run_summary(self) -> None:
+        lock = getattr(self, '_summary_lock', None)
+        if lock is None:
+            lock = self._summary_lock = threading.Lock()
+        with lock:
+            self.run_summary = self._empty_run_summary()
+        cb = getattr(self, '_summary_callback', None)
+        if cb is not None:
+            cb(dict(self.run_summary))
+
+    def record_run_outcome(self, outcome: str) -> None:
+        lock = getattr(self, '_summary_lock', None)
+        if lock is None:
+            lock = self._summary_lock = threading.Lock()
+        with lock:
+            summary = getattr(self, 'run_summary', None)
+            if not isinstance(summary, dict):
+                summary = self._empty_run_summary()
+                self.run_summary = summary
+            key = outcome if outcome in summary else 'failed'
+            summary[key] += 1
+            snapshot = dict(summary)
+        cb = getattr(self, '_summary_callback', None)
+        if cb is not None:
+            cb(snapshot)
+
+    def _format_summary_line(self, label: str, processed_count: int, duration: float) -> str:
+        summary = getattr(self, 'run_summary', None) or self._empty_run_summary()
+        total = max(processed_count, sum(summary.values()))
+        if sum(summary.values()) == 0:
+            return f"{label}: processed={processed_count}, duration={duration:.2f}s"
+        return (
+            f"{label}: 共 {total} 张｜检出归档 {summary.get('succeeded', 0)}"
+            f"｜未检出 {summary.get('no_detection', 0)}"
+            f"｜模糊跳过 {summary.get('quality_filtered', 0)}"
+            f"｜跳过重复/拒绝 {summary.get('skipped', 0)}"
+            f"｜失败 {summary.get('failed', 0)}（耗时 {duration:.2f}s）"
+        )
 
     def _log_memory(self, stage: str):
         if not getattr(self, "memory_profile_enabled", False):
@@ -443,6 +495,41 @@ class WingScribePipeline:
 
         self._log_memory(f"after_recognizer_init mode={mode}")
 
+    def _ensure_recognizer(self):
+        """Thread-safe lazy initialization of recognizer with sticky error propagation."""
+        if self.recognizer is not None:
+            return
+        lock = getattr(self, 'batch_lock', None)
+        with (lock if lock is not None else nullcontext()):
+            if self.recognizer is None:
+                prev_error = getattr(self, '_recognizer_init_error', None)
+                if prev_error is not None:
+                    raise RuntimeError('Recognizer initialization previously failed in this run') from prev_error
+                try:
+                    self._init_recognizer()
+                except Exception as exc:
+                    self._recognizer_init_error = exc
+                    raise
+
+    def _predict_crops(self, image_paths, candidate_labels, top_k: int):
+        """Run batch or single recognition with candidate-set validation."""
+        allowed = None if isinstance(self.recognizer, DongniaoRecognizer) else set(candidate_labels)
+        lock = getattr(self, '_recognizer_inference_lock', None)
+        with (lock if lock is not None else nullcontext()):
+            if hasattr(self.recognizer, 'predict_batch'):
+                batch_results = self.recognizer.predict_batch(image_paths, candidate_labels, top_k=top_k)
+            else:
+                batch_results = [
+                    self.recognizer.predict(p, candidate_labels, top_k=top_k)
+                    for p in image_paths
+                ]
+        if len(batch_results) != len(image_paths) or any(not results for results in batch_results):
+            raise RuntimeError('Recognition returned incomplete results')
+        if allowed is not None:
+            if any(result.get('scientific_name') not in allowed for results in batch_results for result in results):
+                raise RuntimeError('Recognition returned a species outside the supplied candidate set')
+        return batch_results
+
     def _recognize_batch(self, items, candidate_labels):
         if not items:
             return
@@ -456,7 +543,6 @@ class WingScribePipeline:
             if raw_chunk is None:
                 raw_chunk = self.config.get('recognition', {}).get('local', {}).get('inference_batch_size')
             chunk_size = max(1, int(raw_chunk or 16))
-            allowed = None if isinstance(self.recognizer, DongniaoRecognizer) else set(candidate_labels)
 
             self._log_memory(
                 f"before_recognize_batch items={len(items)} chunk_size={chunk_size} labels={len(candidate_labels)}"
@@ -468,22 +554,7 @@ class WingScribePipeline:
 
                 chunk = items[offset : offset + chunk_size]
                 image_paths = [item['crop_path'] for item in chunk]
-
-                lock = getattr(self, '_recognizer_inference_lock', None)
-                with (lock if lock is not None else nullcontext()):
-                    if hasattr(self.recognizer, 'predict_batch'):
-                        batch_results = self.recognizer.predict_batch(image_paths, candidate_labels, top_k=top_k)
-                    else:
-                        batch_results = [
-                            self.recognizer.predict(p, candidate_labels, top_k=top_k)
-                            for p in image_paths
-                        ]
-
-                if len(batch_results) != len(chunk) or any(not results for results in batch_results):
-                    raise RuntimeError('Recognition returned incomplete results')
-                if allowed is not None:
-                    if any(result.get('scientific_name') not in allowed for results in batch_results for result in results):
-                        raise RuntimeError('Recognition returned a species outside the supplied candidate set')
+                batch_results = self._predict_crops(image_paths, candidate_labels, top_k=top_k)
 
                 for item, results in zip(chunk, batch_results):
                     if 'catalogue_detection' in item:
@@ -642,6 +713,8 @@ class WingScribePipeline:
                 self.db.add_photo_record(photo_record)
             if 'catalogue_detection' in item:
                 item['catalogue_detection']['output_path'] = str(Path(final_path).absolute())
+            if hasattr(self.db, 'delete_no_detection_placeholder'):
+                self.db.delete_no_detection_placeholder(entry.path)
             
             log_name = cn_name if not is_low_conf else f"Uncertain ({top_result['scientific_name']})"
             # 根据日志等级决定输出详细程度
@@ -743,34 +816,29 @@ class WingScribePipeline:
         else:
             try:
                 det = self.detector
+                processing_conf = self.config.get('processing', {})
+                raw_fallback = processing_conf.get('fallback_detect_imgsz', 1280)
+                fallback_imgsz = int(raw_fallback) if raw_fallback else 0
                 if isinstance(det, BirdDetector):
-                    detections = det.detect(
+                    detections = det.detect_with_fallback(
                         local_source_path,
-                        confidence=self.config['processing']['confidence_threshold'],
+                        confidence=processing_conf.get('confidence_threshold', 0.5),
+                        fallback_imgsz=fallback_imgsz if fallback_imgsz > 0 else None,
                     )
                 else:
                     detections = det.detect(local_source_path)
             except Exception as e:
                 logging.error(f"Detection failed for {entry.name}: {e}")
                 raise
-            
+
         if not detections:
             if observation is not None:
                 observation['outcome'] = 'no_detection'
+            self._handle_no_detection(local_source_path, entry, meta, file_hash)
             return
-        
+
         # Init recognizer if needed (double check locking if lazily init)
-        if self.recognizer is None: 
-            with self.batch_lock:
-                if self.recognizer is None:
-                    prev_error = getattr(self, '_recognizer_init_error', None)
-                    if prev_error is not None:
-                        raise RuntimeError('Recognizer initialization previously failed in this run') from prev_error
-                    try:
-                        self._init_recognizer()
-                    except Exception as exc:
-                        self._recognizer_init_error = exc
-                        raise
+        self._ensure_recognizer()
 
         # 3. Candidate labels for this image only.
         location_tag = meta.get('location_tag', 'Unknown')
@@ -853,6 +921,109 @@ class WingScribePipeline:
             if observation is not None:
                 observation['outcome'] = 'succeeded' if image_batch_items else 'quality_filtered'
 
+    def _handle_no_detection(self, local_source_path: str, entry, meta: dict, file_hash: str) -> None:
+        """Safely persist missed detections into gallery without polluting archive outputs or species stats."""
+        processing_conf = self.config.get('processing', {})
+        policy = processing_conf.get('no_detection_policy', 'record_with_hint')
+        if policy not in {'record_with_hint', 'record_only', 'skip'}:
+            logging.warning(
+                "Unknown processing.no_detection_policy=%r; falling back to record_with_hint",
+                policy,
+            )
+            policy = 'record_with_hint'
+
+        if policy == 'skip':
+            return
+        if not (hasattr(self.db, 'upsert_no_detection_photo') or hasattr(self.db, 'add_photo_record')):
+            return
+
+        img_width, img_height = 0, 0
+        try:
+            from PIL import Image, ImageOps
+            with Image.open(local_source_path) as tmp_img:
+                tmp_img = ImageOps.exif_transpose(tmp_img)
+                img_width, img_height = tmp_img.size
+        except Exception:
+            pass
+
+        candidates_data = []
+        quality_fields = {'quality_score': None, 'quality_details_json': None}
+        if policy == 'record_with_hint':
+            temp_root = (
+                Path(self.output_root) / "temp"
+                if getattr(self, 'output_root', '')
+                else Path(tempfile.gettempdir()) / "wingscribe-temp"
+            )
+            temp_root.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(prefix="hint-", dir=temp_root) as hint_dir:
+                temp_crop_path = Path(hint_dir) / "center_hint.jpg"
+                target_size = int(processing_conf.get('target_size', 640) or 640)
+                if ImageProcessor.crop_center_region(
+                    local_source_path,
+                    str(temp_crop_path),
+                    ratio=0.6,
+                    target_size=target_size,
+                    exif_transpose=True,
+                ):
+                    quality_mode = processing_conf.get('quality_mode', 'score_only')
+                    if quality_mode != 'disabled':
+                        try:
+                            q_res = QualityEvaluator.evaluate(
+                                str(temp_crop_path),
+                                detector_confidence=0.0,
+                                bird_pixel_ratio=0.36,
+                            )
+                            quality_fields = self._quality_storage_fields(q_res.to_dict())
+                        except Exception as exc:
+                            logging.debug("Quality evaluation skipped for hint crop %s: %s", entry.name, exc)
+
+                    try:
+                        self._ensure_recognizer()
+                        location_tag = meta.get('location_tag', 'Unknown')
+                        candidates = self._select_candidate_labels(location_tag)
+                        top_k = int(self.config.get('recognition', {}).get('top_k', 5) or 5)
+                        results = self._predict_crops([str(temp_crop_path)], candidates, top_k=top_k)[0]
+                        for res in results:
+                            r_sci = res.get('scientific_name') or 'Unknown'
+                            r_info = self.db.get_bird_info(r_sci) if hasattr(self.db, 'get_bird_info') else None
+                            r_cn = r_info['chinese_name'] if r_info else r_sci
+                            candidates_data.append({
+                                'sci': r_sci,
+                                'cn': r_cn,
+                                'score': float(res['confidence']),
+                                'source': 'center_crop_hint',
+                            })
+                    except RecognitionCancelledError:
+                        raise
+                    except Exception as exc:
+                        logging.warning(
+                            "Center-crop hint recognition failed for %s (still recording photo safely): %s",
+                            entry.name,
+                            exc,
+                        )
+
+        photo_record = {
+            'file_path': '',
+            'filename': entry.name,
+            'original_path': entry.path,
+            'file_hash': file_hash,
+            'captured_date': meta.get('captured_date'),
+            'location_tag': meta.get('location_tag'),
+            'primary_bird_cn': '未检测到鸟类',
+            'scientific_name': 'NoDetection',
+            'confidence_score': 0.0,
+            'label_source': 'no_detection',
+            'manual_verified_at': None,
+            **quality_fields,
+            'width': img_width,
+            'height': img_height,
+            'candidates_json': json.dumps(candidates_data, ensure_ascii=False),
+        }
+        if hasattr(self.db, 'upsert_no_detection_photo'):
+            self.db.upsert_no_detection_photo(photo_record)
+        else:
+            self.db.add_photo_record(photo_record)
+
     def _evaluate_crop_quality(
         self,
         crop_path: str,
@@ -864,13 +1035,13 @@ class WingScribePipeline:
         skip_reject: bool = False,
     ) -> tuple[bool, QualityResult | None]:
         processing_config = self.config.get('processing', {})
-        quality_mode = processing_config.get('quality_mode', 'legacy_reject')
+        quality_mode = processing_config.get('quality_mode', 'score_only')
         if quality_mode not in {'legacy_reject', 'score_only', 'disabled'}:
             logging.warning(
-                "Unknown processing.quality_mode=%r; falling back to legacy_reject",
+                "Unknown processing.quality_mode=%r; falling back to score_only",
                 quality_mode,
             )
-            quality_mode = 'legacy_reject'
+            quality_mode = 'score_only'
 
         if quality_mode == 'disabled':
             return True, None
@@ -985,6 +1156,7 @@ class WingScribePipeline:
         # source.path is now always absolute (required), no conversion needed
 
         self.total_files = self.processed_count = 0
+        self._reset_run_summary()
         phase_callback = getattr(self, '_phase_callback', None)
         if phase_callback:
             phase_callback('scanning')
@@ -1136,9 +1308,9 @@ class WingScribePipeline:
         if failures:
             raise RuntimeError(f"{len(failures)} photo task(s) failed; first error: {failures[0]}")
         if stop_requested:
-            logging.info(f"Pipeline stopped by request. Processed: {processed_count}. Duration: {duration:.2f}s")
+            logging.info(self._format_summary_line("Pipeline stopped by request", processed_count, duration))
         else:
-            logging.info(f"Pipeline completed. Processed: {processed_count}. Duration: {duration:.2f}s")
+            logging.info(self._format_summary_line("Pipeline completed", processed_count, duration))
 
     def run_by_folders(self, folder_paths: list, recursive: bool = True, excluded_paths=None):
         selection = FolderSelection(folder_paths, excluded_paths, recursive=recursive)
@@ -1180,6 +1352,7 @@ class WingScribePipeline:
                 self.size = 0
 
         self.total_files = len(items)
+        self._reset_run_summary()
         self._emit_progress()
 
         with ThreadPoolExecutor(
@@ -1267,9 +1440,9 @@ class WingScribePipeline:
         if failures:
             raise RuntimeError(f"{len(failures)} photo task(s) failed; first error: {failures[0]}")
         if stop_requested:
-            logging.info(f"Culling archive stopped by request. Processed: {processed_count}. Duration: {duration:.2f}s")
+            logging.info(self._format_summary_line("Culling archive stopped by request", processed_count, duration))
         else:
-            logging.info(f"Culling archive completed. Processed: {processed_count}. Duration: {duration:.2f}s")
+            logging.info(self._format_summary_line("Culling archive completed", processed_count, duration))
 
     def _run_folders(self, folder_paths, recursive=True, excluded_paths=None):
         """
@@ -1315,6 +1488,7 @@ class WingScribePipeline:
             logging.info('Excluded folder subtrees: %s', selection.excluded_paths)
 
         self.total_files = self.processed_count = 0
+        self._reset_run_summary()
         phase_callback = getattr(self, '_phase_callback', None)
         if phase_callback:
             phase_callback('scanning')
@@ -1470,9 +1644,9 @@ class WingScribePipeline:
         if failures:
             raise RuntimeError(f"{len(failures)} photo task(s) failed; first error: {failures[0]}")
         if stop_requested:
-            logging.info(f"Pipeline (by folders) stopped by request. Processed: {processed_count}. Duration: {duration:.2f}s")
+            logging.info(self._format_summary_line("Pipeline (by folders) stopped by request", processed_count, duration))
         else:
-            logging.info(f"Pipeline (by folders) completed. Processed: {processed_count}. Duration: {duration:.2f}s")
+            logging.info(self._format_summary_line("Pipeline (by folders) completed", processed_count, duration))
 
     def _scan_folder_recursive(self, provider, folder_path: str, selection=None):
         """

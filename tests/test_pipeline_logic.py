@@ -170,7 +170,7 @@ def test_quality_legacy_mode_rejects_below_blur_threshold(monkeypatch):
 
 def test_quality_legacy_mode_with_disabled_threshold_skips_evaluation(monkeypatch):
     pipeline = MockPipeline()
-    pipeline.config = {"processing": {"blur_threshold": 0}}
+    pipeline.config = {"processing": {"quality_mode": "legacy_reject", "blur_threshold": 0}}
     evaluate = pytest.fail
     monkeypatch.setattr("src.pipeline_runner.QualityEvaluator.evaluate", evaluate)
 
@@ -181,6 +181,24 @@ def test_quality_legacy_mode_with_disabled_threshold_skips_evaluation(monkeypatc
         image_width=10,
         image_height=10,
     ) == (True, None)
+
+
+def test_quality_default_mode_is_score_only(monkeypatch):
+    pipeline = MockPipeline()
+    pipeline.config = {"processing": {"blur_threshold": 100.0}}
+    expected = _quality_result(laplacian_variance=5.0, quality_score=0.1)
+    monkeypatch.setattr("src.pipeline_runner.QualityEvaluator.evaluate", lambda *args, **kwargs: expected)
+
+    should_process, result = pipeline._evaluate_crop_quality(
+        "crop.jpg",
+        detection_score=0.5,
+        box=[0, 0, 5, 5],
+        image_width=10,
+        image_height=10,
+    )
+
+    assert should_process is True
+    assert result is expected
 
 
 def test_quality_score_only_keeps_low_quality_result(monkeypatch):
@@ -215,15 +233,16 @@ def test_quality_disabled_mode_skips_evaluation(monkeypatch):
     ) == (True, None)
 
 
-def test_quality_unknown_mode_falls_back_to_legacy(monkeypatch, caplog):
+def test_quality_unknown_mode_falls_back_to_score_only(monkeypatch, caplog):
     pipeline = MockPipeline()
     pipeline.config = {"processing": {"quality_mode": "unexpected", "blur_threshold": 40.0}}
+    expected = _quality_result(laplacian_variance=20.0)
     monkeypatch.setattr(
         "src.pipeline_runner.QualityEvaluator.evaluate",
-        lambda *args, **kwargs: _quality_result(laplacian_variance=20.0),
+        lambda *args, **kwargs: expected,
     )
 
-    should_process, _ = pipeline._evaluate_crop_quality(
+    should_process, result = pipeline._evaluate_crop_quality(
         "crop.jpg",
         detection_score=0.9,
         box=[0, 0, 10, 10],
@@ -231,8 +250,9 @@ def test_quality_unknown_mode_falls_back_to_legacy(monkeypatch, caplog):
         image_height=10,
     )
 
-    assert should_process is False
-    assert "falling back to legacy_reject" in caplog.text
+    assert should_process is True
+    assert result is expected
+    assert "falling back to score_only" in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -777,3 +797,84 @@ def test_parse_cli_args_validation_and_main_routing(tmp_path, monkeypatch):
 
     monkeypatch.setattr("src.pipeline_runner.check_system_dependencies", lambda cfg: False)
     assert main([]) == 1
+
+
+def test_detector_fallback_retries_only_on_empty_detection():
+    from src.core.detector import BirdDetector
+
+    calls = []
+    det = BirdDetector.__new__(BirdDetector)
+
+    def fake_detect(image_path, confidence=None, imgsz=None):
+        calls.append((image_path, confidence, imgsz))
+        if imgsz == 1280:
+            return [([1.0, 2.0, 10.0, 12.0], 0.72)]
+        return []
+
+    det.detect = fake_detect
+    assert det.detect_with_fallback("miss.jpg", confidence=0.5, fallback_imgsz=1280) == [([1.0, 2.0, 10.0, 12.0], 0.72)]
+    assert calls == [("miss.jpg", 0.5, None), ("miss.jpg", 0.5, 1280)]
+
+    calls.clear()
+    det.detect = lambda image_path, confidence=None, imgsz=None: calls.append(imgsz) or [([0.0, 0.0, 5.0, 5.0], 0.8)]
+    assert len(det.detect_with_fallback("hit.jpg", confidence=0.5, fallback_imgsz=1280)) == 1
+    assert calls == [None]
+
+
+def test_crop_center_region_crops_central_area_preserving_aspect(tmp_path):
+    from src.core.processor import ImageProcessor
+
+    src = tmp_path / "wide.jpg"
+    dest = tmp_path / "center.jpg"
+    Image.new("RGB", (1000, 500), "white").save(src)
+
+    assert ImageProcessor.crop_center_region(str(src), str(dest), ratio=0.6, target_size=300) is True
+    with Image.open(dest) as out:
+        assert out.size == (300, 150)
+
+
+@pytest.mark.parametrize("policy", ["record_with_hint", "record_only", "skip"])
+def test_handle_no_detection_respects_policy(tmp_path, policy):
+    img_path = tmp_path / "source" / "20261130park" / "missed.jpg"
+    img_path.parent.mkdir(parents=True)
+    Image.new("RGB", (100, 80), "gray").save(img_path)
+
+    recorded = []
+    pipeline = MockPipeline()
+    pipeline.batch_lock = threading.Lock()
+    pipeline.output_root = str(tmp_path / "out")
+    pipeline.config = {
+        "processing": {"no_detection_policy": policy, "quality_mode": "score_only", "target_size": 64},
+        "recognition": {"top_k": 3},
+    }
+    pipeline._select_candidate_labels = lambda _loc: ["Passer montanus"]
+    pipeline.recognizer = SimpleNamespace(
+        predict_batch=lambda paths, labels, top_k=5: [[{"scientific_name": "Passer montanus", "confidence": 0.41}]]
+    )
+    pipeline.db = SimpleNamespace(
+        get_bird_info=lambda sci: {"chinese_name": "麻雀"} if sci == "Passer montanus" else None,
+        upsert_no_detection_photo=lambda rec: recorded.append(rec),
+    )
+
+    pipeline._handle_no_detection(
+        str(img_path),
+        _make_entry(img_path),
+        {"captured_date": "20261130", "location_tag": "Park"},
+        "hash123",
+    )
+
+    if policy == "skip":
+        assert recorded == []
+        return
+    assert len(recorded) == 1
+    row = recorded[0]
+    assert row["file_path"] == ""
+    assert row["scientific_name"] == "NoDetection"
+    assert row["primary_bird_cn"] == "未检测到鸟类"
+    assert row["label_source"] == "no_detection"
+    cands = json.loads(row["candidates_json"])
+    if policy == "record_with_hint":
+        assert cands == [{"sci": "Passer montanus", "cn": "麻雀", "score": 0.41, "source": "center_crop_hint"}]
+        assert row["quality_score"] is not None
+    else:
+        assert cands == []

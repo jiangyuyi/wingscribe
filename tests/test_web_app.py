@@ -995,10 +995,11 @@ def test_get_stats_returns_counts_and_closes_connection(web_app, monkeypatch):
 
     assert result == {"total_photos": 12, "total_species": 4}
     assert conn.closed is True
-    assert conn.cursor_obj.calls == [
-        "SELECT COUNT(*) FROM photos",
-        "SELECT COUNT(DISTINCT scientific_name) FROM photos",
-    ]
+    assert len(conn.cursor_obj.calls) == 2
+    assert conn.cursor_obj.calls[0] == "SELECT COUNT(*) FROM photos"
+    assert "COUNT(DISTINCT scientific_name)" in conn.cursor_obj.calls[1]
+    assert "NoDetection" in conn.cursor_obj.calls[1]
+    assert "no_detection" in conn.cursor_obj.calls[1]
 
 
 def test_get_stats_returns_zero_on_query_error(web_app, monkeypatch):

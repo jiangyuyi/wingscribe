@@ -36,6 +36,12 @@ class TaskManager:
     _instance = None
     _instance_lock = threading.Lock()
 
+    SUMMARY_KEYS = ("succeeded", "no_detection", "quality_filtered", "skipped", "failed")
+
+    @classmethod
+    def _empty_summary(cls) -> dict[str, int]:
+        return {key: 0 for key in cls.SUMMARY_KEYS}
+
     def __init__(self, config_path=None, config_override=None, model_pool=None):
         self._config_snapshot = deepcopy(config_override)
         self.config_path = Path(config_path) if config_path else BASE_DIR / "config/settings.yaml"
@@ -53,6 +59,7 @@ class TaskManager:
         self.finished_at = None
         self.processed = 0
         self.total = 0
+        self.summary = self._empty_summary()
         self.phase = "initializing"
         self._thread = None
         self.job_id = None
@@ -92,6 +99,14 @@ class TaskManager:
                 items = catalogue.list_job_items(self.job_id)
                 self.total = len(items)
                 self.processed = sum(i['status'] in {'completed', 'skipped', 'failed'} for i in items)
+                restored_summary = self._empty_summary()
+                for obs in catalogue._read(
+                    "SELECT outcome, COUNT(*) AS cnt FROM asset_observations WHERE observation_key LIKE ? GROUP BY outcome",
+                    (f"{self.job_id}:%",),
+                ):
+                    key = obs["outcome"] if obs["outcome"] in restored_summary else "failed"
+                    restored_summary[key] += int(obs["cnt"])
+                self.summary = restored_summary
         except (OSError, sqlite3.Error, ValueError) as exc:
             logger.warning('Could not restore saved pipeline status: %s', exc)
 
@@ -110,7 +125,8 @@ class TaskManager:
         with self._lock:
             return dict(task_id=self.task_id, state=self.state, is_running=self.is_running,
                         error=self.error, started_at=self.started_at, finished_at=self.finished_at,
-                        processed=self.processed, total=self.total, phase=self.phase, job_id=self.job_id,
+                        processed=self.processed, total=self.total, summary=dict(self.summary),
+                        phase=self.phase, job_id=self.job_id,
                         recovered_jobs=self.recovered_jobs, persisted_job=self.persisted_job)
 
     def stop(self):
@@ -157,6 +173,7 @@ class TaskManager:
             self.finished_at = None
             self.error = None
             self.processed = self.total = 0
+            self.summary = self._empty_summary()
             self.phase = "initializing"
             self.job_id = None
             self.persisted_job = None
@@ -222,6 +239,10 @@ class TaskManager:
                     with self._lock:
                         self.phase = phase
                 runner._phase_callback = phase_changed
+                def summary_changed(summary):
+                    with self._lock:
+                        self.summary = {k: int(summary.get(k, 0)) for k in self.SUMMARY_KEYS}
+                runner._summary_callback = summary_changed
                 runner.set_progress_callback(progress)
                 runner.set_stop_checker(lambda: self.should_stop)
                 with self._lock:
@@ -233,6 +254,9 @@ class TaskManager:
             self.record_error(exc)
             self.broadcast_log(f"Error: {exc}")
         finally:
+            if runner is not None and isinstance(getattr(runner, "run_summary", None), dict):
+                with self._lock:
+                    self.summary = {k: int(runner.run_summary.get(k, 0)) for k in self.SUMMARY_KEYS}
             if runner is not None and self.job_id and getattr(runner, 'catalogue', None) is not None:
                 try:
                     self.persisted_job = runner.catalogue.get_job(self.job_id)

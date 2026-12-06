@@ -326,6 +326,12 @@ class IOCManager:
     def add_photo_record(self, record: Dict):
         return self.photo_repo.add_photo_record(record)
 
+    def upsert_no_detection_photo(self, record: Dict):
+        return self.photo_repo.upsert_no_detection_photo(record)
+
+    def delete_no_detection_placeholder(self, original_path: str) -> int:
+        return self.photo_repo.delete_no_detection_placeholder(original_path)
+
     def prepare_photo_record(self, conn, record: Dict) -> Dict:
         return self.photo_repo.prepare_photo_record(conn, record)
 

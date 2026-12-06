@@ -23,10 +23,15 @@ def test_config_definition_uses_expected_chinese_labels():
 def test_config_definition_exposes_quality_modes():
     processing = config_helpers.get_config_definition()["advanced"]["processing"]
     quality_mode = next(item for item in processing if item["key"] == "quality_mode")
+    fallback_imgsz = next(item for item in processing if item["key"] == "fallback_detect_imgsz")
+    no_detection_policy = next(item for item in processing if item["key"] == "no_detection_policy")
 
     assert quality_mode["type"] == "select"
-    assert quality_mode["default"] == "legacy_reject"
-    assert quality_mode["options"] == ["legacy_reject", "score_only", "disabled"]
+    assert quality_mode["default"] == "score_only"
+    assert quality_mode["options"] == ["score_only", "legacy_reject", "disabled"]
+    assert fallback_imgsz["default"] == 1280
+    assert no_detection_policy["default"] == "record_with_hint"
+    assert no_detection_policy["options"] == ["record_with_hint", "record_only", "skip"]
 
 
 def test_settings_ui_exposes_inference_batch_size_and_mps_device():
@@ -48,6 +53,8 @@ def test_settings_ui_exposes_inference_batch_size_and_mps_device():
 
     js_text = Path("src/web/static/js/settings.js").read_text(encoding="utf-8")
     assert "recognition.local.inference_batch_size" in js_text
+    assert "processing.fallback_detect_imgsz" in js_text
+    assert "processing.no_detection_policy" in js_text
     assert "'mps'" in js_text or '"mps"' in js_text
     assert "paths.china_catalogue_path" in js_text
     assert "'global'" in js_text or '"global"' in js_text

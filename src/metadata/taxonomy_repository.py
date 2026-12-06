@@ -273,7 +273,10 @@ class TaxonomyRepository:
                 t.chinese_name, t.english_name,
                 CURRENT_TIMESTAMP
             FROM taxonomy t
-            LEFT JOIN photos p ON t.scientific_name = p.scientific_name
+            LEFT JOIN photos p
+              ON t.scientific_name = p.scientific_name
+             AND COALESCE(p.label_source, 'automatic') != 'no_detection'
+             AND p.scientific_name NOT IN ('Uncertain', 'NoDetection')
             GROUP BY t.scientific_name
         """
         with self._operation_connection(write=True) as conn:
@@ -281,14 +284,14 @@ class TaxonomyRepository:
         logging.info("Species stats table rebuilt")
 
     def update_species_stats_for_photo(self, scientific_name: str) -> None:
-        if not scientific_name:
+        if not scientific_name or scientific_name.strip() in {"Uncertain", "NoDetection"}:
             return
         with self._operation_connection(write=True) as conn:
             self.update_species_stats_for_photo_conn(conn, scientific_name)
 
     @staticmethod
     def update_species_stats_for_photo_conn(conn, scientific_name: str) -> None:
-        if not scientific_name:
+        if not scientific_name or scientific_name.strip() in {"Uncertain", "NoDetection"}:
             return
         sql = """
             INSERT OR REPLACE INTO species_stats (
@@ -305,7 +308,10 @@ class TaxonomyRepository:
                 t.chinese_name, t.english_name,
                 CURRENT_TIMESTAMP
             FROM taxonomy t
-            LEFT JOIN photos p ON t.scientific_name = p.scientific_name
+            LEFT JOIN photos p
+              ON t.scientific_name = p.scientific_name
+             AND COALESCE(p.label_source, 'automatic') != 'no_detection'
+             AND p.scientific_name NOT IN ('Uncertain', 'NoDetection')
             WHERE t.scientific_name = ?
             GROUP BY t.scientific_name
         """

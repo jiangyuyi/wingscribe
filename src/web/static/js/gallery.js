@@ -268,11 +268,32 @@
     }
   }
 
+  const STATUS_FILTER_HINTS = {
+    '': '当前筛选：全部已入库照片（含 AI 识别、待确认、未检出与已人工确认）',
+    no_detection: '当前筛选：YOLO 未检测到鸟类的原图（不计入图鉴与输出目录，点击打开后选定鸟种即可自动归档）',
+    uncertain: '当前筛选：AI 置信度低于阈值的低置信度照片，建议优先人工复核',
+    unverified: '当前筛选：尚未经过人工确认的照片（含 AI 自动识别、待确认与未检出）',
+    verified: '当前筛选：已经人工确认或修正的最终归档结果',
+  };
+
+  function isNoDetectionPhoto(photo) {
+    return Boolean(
+      photo &&
+        (photo.label_source === 'no_detection' ||
+          photo.scientific_name === 'NoDetection' ||
+          photo.primary_bird_cn === '未检测到鸟类')
+    );
+  }
+
   function updateStatusPills() {
     $('status-pills').querySelectorAll('button[data-status]').forEach((btn) => {
       const active = btn.dataset.status === state.status;
       btn.classList.toggle('active', active);
     });
+    const hintEl = $('status-filter-hint');
+    if (hintEl) {
+      hintEl.textContent = STATUS_FILTER_HINTS[state.status] || STATUS_FILTER_HINTS[''];
+    }
   }
 
   function updateBatchBar() {
@@ -358,6 +379,9 @@
   }
 
   function formatStatusBadge(photo) {
+    if (isNoDetectionPhoto(photo)) {
+      return el('span', { className: 'badge text-bg-secondary border border-warning text-warning' }, '未检出·待标注');
+    }
     const isUncertain =
       photo.primary_bird_cn === '待确认鸟种' || photo.scientific_name === 'Uncertain';
     if (isUncertain) {
@@ -395,6 +419,7 @@
     emptyEl.classList.add('d-none');
 
     for (const [idx, photo] of state.photos.entries()) {
+      const isNoDet = isNoDetectionPhoto(photo);
       const isUncertain =
         photo.primary_bird_cn === '待确认鸟种' || photo.scientific_name === 'Uncertain';
       const processedUrl = photo.web_processed_path || '';
@@ -402,7 +427,7 @@
       let showingRaw = !processedUrl && Boolean(rawUrl);
 
       const card = el('article', {
-        className: `ws-photo-card${isUncertain ? ' is-uncertain' : ''}${state.selectedIds.has(photo.id) ? ' is-selected' : ''}`,
+        className: `ws-photo-card${isUncertain || isNoDet ? ' is-uncertain' : ''}${state.selectedIds.has(photo.id) ? ' is-selected' : ''}`,
         dataset: { photoId: String(photo.id) },
       });
 
@@ -430,8 +455,9 @@
           type: 'button',
           className: `btn ${!showingRaw && processedUrl ? 'btn-primary' : 'btn-dark bg-opacity-75'}`,
           disabled: !processedUrl,
+          title: !processedUrl && isNoDet ? '未检测到鸟体，暂无裁切图；选定鸟种后将归档原图' : '',
         },
-        '裁切'
+        !processedUrl && isNoDet ? '无裁切' : '裁切'
       );
       const rawToggleBtn = el(
         'button',
@@ -502,7 +528,7 @@
       );
 
       const actionRow = el('div', { className: 'd-flex gap-2 mt-2 pt-2 border-top', style: 'border-color: var(--ws-border) !important;' });
-      if (photo.label_source !== 'manual' && !isUncertain) {
+      if (photo.label_source !== 'manual' && !isUncertain && !isNoDet) {
         actionRow.appendChild(
           el(
             'button',
@@ -523,7 +549,7 @@
             className: 'btn btn-outline-primary btn-sm flex-fill',
             onClick: () => openSingleEditModal(photo),
           },
-          '✎ 纠错'
+          isNoDet ? '✎ 选定鸟种归档' : '✎ 纠错'
         )
       );
 
@@ -785,11 +811,12 @@
   function renderLightboxCurrent() {
     const photo = state.photos[state.lightboxIndex];
     if (!photo) return;
+    const isNoDet = isNoDetectionPhoto(photo);
     const isUncertain =
       photo.primary_bird_cn === '待确认鸟种' || photo.scientific_name === 'Uncertain';
 
     $('lb-title').textContent = photo.primary_bird_cn || '未知鸟种';
-    $('lb-sci').textContent = photo.scientific_name || '';
+    $('lb-sci').textContent = isNoDet ? 'YOLO 未检测到鸟体（原图预览）' : (photo.scientific_name || '');
     $('lb-counter').textContent = `${state.lightboxIndex + 1} / ${state.photos.length}`;
 
     const procBtn = $('lb-view-processed');
@@ -797,6 +824,7 @@
     const hasProc = Boolean(photo.web_processed_path);
     const hasRaw = Boolean(photo.web_raw_path);
     procBtn.disabled = !hasProc;
+    procBtn.textContent = (!hasProc && isNoDet) ? '无裁切图' : '裁切图';
     rawBtn.disabled = !hasRaw;
 
     const showRaw = (state.lbPreferRaw && hasRaw) || (!hasProc && hasRaw);
@@ -808,7 +836,10 @@
     $('lb-next-btn').disabled = state.lightboxIndex >= state.photos.length - 1;
 
     const verifyBadge = $('lb-verify-badge');
-    if (isUncertain) {
+    if (isNoDet) {
+      verifyBadge.className = 'badge text-bg-secondary border border-warning text-warning';
+      verifyBadge.textContent = '未检测到鸟类（不计入图鉴）';
+    } else if (isUncertain) {
       verifyBadge.className = 'badge text-bg-warning';
       verifyBadge.textContent = '待确认鸟种';
     } else if (photo.label_source === 'manual') {
@@ -819,16 +850,19 @@
       verifyBadge.textContent = 'AI 自动识别（待核验）';
     }
 
-    const confPct = typeof photo.confidence_score === 'number'
-      ? `${Math.round(photo.confidence_score * 100)}%`
-      : '-';
-    $('lb-conf-badge').textContent = `置信度 ${confPct}`;
+    const confPct = isNoDet
+      ? '—'
+      : (typeof photo.confidence_score === 'number' ? `${Math.round(photo.confidence_score * 100)}%` : '-');
+    $('lb-conf-badge').textContent = isNoDet ? '未检出' : `置信度 ${confPct}`;
     $('lb-date-loc').textContent = `📅 ${photo.captured_date || '未知日期'} · 📍 ${photo.location_tag || '未知地点'}`;
     $('lb-filename').textContent = `📁 ${photo.filename || ''}`;
 
     const confirmBtn = $('lb-confirm-btn');
-    confirmBtn.disabled = isUncertain || photo.label_source === 'manual';
-    confirmBtn.textContent = photo.label_source === 'manual' ? '✓ 已确认为最终结果' : '✓ 确认 AI 识别正确';
+    confirmBtn.disabled = isUncertain || isNoDet || photo.label_source === 'manual';
+    confirmBtn.textContent = isNoDet
+      ? '需先选定鸟种后归档'
+      : (photo.label_source === 'manual' ? '✓ 已确认为最终结果' : '✓ 确认 AI 识别正确');
+    $('lb-edit-btn').textContent = isNoDet ? '✎ 选定鸟种并归档' : '✎ 修正鸟种名称';
 
     const dlProc = $('lb-dl-processed');
     const dlRaw = $('lb-dl-raw');
@@ -838,8 +872,19 @@
     dlRaw.classList.toggle('disabled', !hasRaw);
 
     const candBox = $('lb-candidates-box');
+    const candHint = $('lb-candidates-hint');
     const candList = $('lb-candidates-list');
     const cands = Array.isArray(photo.candidates) ? photo.candidates : [];
+    const hasCenterHint = cands.some((c) => c && c.source === 'center_crop_hint') || isNoDet;
+    if (candHint) {
+      if (hasCenterHint && cands.length > 0) {
+        candHint.textContent = '未检测到鸟体，以下为画面中心区域 AI 参考猜测；点右上「选定鸟种并归档」可直接应用：';
+        candHint.classList.remove('d-none');
+      } else {
+        candHint.textContent = '';
+        candHint.classList.add('d-none');
+      }
+    }
     if (cands.length > 0) {
       candBox.classList.remove('d-none');
       candList.replaceChildren(
@@ -932,8 +977,16 @@
       : '';
 
     const candSection = $('ai-candidates-section');
+    const candHint = $('ai-candidates-hint');
     const candHost = $('ai-candidates-list');
     if (Array.isArray(ctx.candidates) && ctx.candidates.length > 0) {
+      const hasCenterHint = ctx.candidates.some((c) => c && c.source === 'center_crop_hint');
+      if (candHint) {
+        candHint.textContent = hasCenterHint
+          ? '未检测到鸟体，以下为画面中心 60% 区域 AI 参考猜测（点击直接选定并归档完整原图）：'
+          : 'AI 候选列表（点击直接应用）：';
+        candHint.className = hasCenterHint ? 'small text-info mb-2' : 'small ws-muted mb-2';
+      }
       candSection.classList.remove('d-none');
       candHost.replaceChildren(
         ...ctx.candidates.map((c) =>
@@ -971,6 +1024,8 @@
     $('view-mode-grid').className = `btn ${isGrid ? 'btn-primary active' : 'btn-outline-primary'}`;
     $('view-mode-species').className = `btn ${!isGrid ? 'btn-primary active' : 'btn-outline-primary'}`;
     $('status-pills').classList.toggle('d-none', !isGrid);
+    const hintEl = $('status-filter-hint');
+    if (hintEl) hintEl.classList.toggle('d-none', !isGrid);
   }
 
   function hydrateInitialState() {

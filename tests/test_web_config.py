@@ -307,7 +307,8 @@ def test_admin_and_settings_pages_render_offline_studio_ui(tmp_path):
         assert 'id="rebuild-stats-btn"' in admin_page.text
         assert 'id="folder-tree"' in admin_page.text
         assert '/lib/folder_selection.js' in admin_page.text
-        assert '/lib/js/admin.js?v=20261205-2' in admin_page.text
+        assert '/lib/js/admin.js?v=20261206-1' in admin_page.text
+        assert 'id="task-summary"' in admin_page.text
         assert 'id="folder-selection-hint"' in admin_page.text
         assert 'id="date-tab"' not in admin_page.text
         assert 'id="date-range-panel"' not in admin_page.text

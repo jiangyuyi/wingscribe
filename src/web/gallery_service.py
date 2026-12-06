@@ -169,7 +169,12 @@ def list_photos(
             )
             params.extend([like, like, like, like, like])
 
-        if status == "uncertain":
+        if status == "no_detection":
+            where_parts.append(
+                "(p.label_source = 'no_detection' OR p.scientific_name = 'NoDetection' "
+                "OR p.primary_bird_cn = '未检测到鸟类')"
+            )
+        elif status == "uncertain":
             where_parts.append("(p.primary_bird_cn = ? OR p.scientific_name = ?)")
             params.extend(["待确认鸟种", "Uncertain"])
         elif status == "unverified":
@@ -343,7 +348,7 @@ def confirm_photos(create_db_manager, photo_ids: list[int]) -> dict:
     try:
         placeholders = ",".join("?" for _ in unique_ids)
         rows = manager.conn.execute(
-            f"SELECT id, primary_bird_cn, scientific_name FROM photos WHERE id IN ({placeholders})",
+            f"SELECT id, primary_bird_cn, scientific_name, label_source FROM photos WHERE id IN ({placeholders})",
             unique_ids,
         ).fetchall()
         by_id = {row["id"]: row for row in rows}
@@ -356,7 +361,11 @@ def confirm_photos(create_db_manager, photo_ids: list[int]) -> dict:
             row = by_id.get(pid)
             if row is None:
                 not_found.append(pid)
-            elif row["primary_bird_cn"] == "待确认鸟种" or row["scientific_name"] == "Uncertain":
+            elif (
+                row["primary_bird_cn"] in ("待确认鸟种", "未检测到鸟类")
+                or row["scientific_name"] in ("Uncertain", "NoDetection")
+                or row["label_source"] == "no_detection"
+            ):
                 skipped_uncertain.append(pid)
             else:
                 confirmable_ids.append(pid)
@@ -406,8 +415,9 @@ def list_species_cards(
         where_parts = [
             "p.scientific_name IS NOT NULL",
             "TRIM(p.scientific_name) != ''",
-            "p.scientific_name != 'Uncertain'",
-            "COALESCE(p.primary_bird_cn, '') != '待确认鸟种'",
+            "p.scientific_name NOT IN ('Uncertain', 'NoDetection')",
+            "COALESCE(p.primary_bird_cn, '') NOT IN ('待确认鸟种', '未检测到鸟类')",
+            "COALESCE(p.label_source, 'automatic') != 'no_detection'",
         ]
         params = []
 

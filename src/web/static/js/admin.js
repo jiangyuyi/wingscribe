@@ -46,6 +46,29 @@
     }
 
     const ended = ['completed', 'stopped', 'failed', 'interrupted'].includes(task.state);
+    const summaryEl = doc.getElementById('task-summary');
+    const summary = task.summary;
+    if (summaryEl && root.WS?.el && typeof summaryEl.replaceChildren === 'function') {
+      const chips = [
+        ['检出归档', summary?.succeeded || 0, 'text-bg-success'],
+        ['未检出待标注', summary?.no_detection || 0, 'text-bg-warning'],
+        ['模糊跳过', summary?.quality_filtered || 0, 'text-bg-secondary'],
+        ['跳过重复/拒绝', summary?.skipped || 0, 'text-bg-info'],
+        ['失败', summary?.failed || 0, 'text-bg-danger'],
+      ];
+      const hasAny = summary && chips.some(([, count]) => count > 0);
+      if (hasAny || (ended && Number(task.total || 0) > 0)) {
+        summaryEl.classList.remove('d-none');
+        summaryEl.replaceChildren(
+          ...chips.map(([title, count, cls]) =>
+            root.WS.el('span', { className: `badge ${cls}` }, `${title} ${count}`)
+          )
+        );
+      } else {
+        summaryEl.classList.add('d-none');
+        summaryEl.replaceChildren();
+      }
+    }
     return { running, ended };
   }
 

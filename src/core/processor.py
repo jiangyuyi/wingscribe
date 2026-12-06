@@ -49,3 +49,38 @@ class ImageProcessor:
         except Exception as e:
             logging.error(f"Failed to process image {image_path}: {e}")
             return False
+
+    @staticmethod
+    def crop_center_region(
+        image_path: str,
+        output_path: str,
+        ratio: float = 0.6,
+        target_size: int = 640,
+        exif_transpose: bool = True,
+    ) -> bool:
+        """Crop the centered `ratio` region of an image as a reference hint crop."""
+        try:
+            ratio_clamped = max(0.1, min(1.0, float(ratio)))
+            with Image.open(image_path) as img:
+                if exif_transpose:
+                    img = ImageOps.exif_transpose(img)
+                width, height = img.size
+                if width <= 0 or height <= 0:
+                    return False
+                crop_w = max(1.0, width * ratio_clamped)
+                crop_h = max(1.0, height * ratio_clamped)
+                x1 = max(0, int(round((width - crop_w) / 2.0)))
+                y1 = max(0, int(round((height - crop_h) / 2.0)))
+                x2 = min(width, max(x1 + 1, int(round((width + crop_w) / 2.0))))
+                y2 = min(height, max(y1 + 1, int(round((height + crop_h) / 2.0))))
+
+                cropped = img.crop((x1, y1, x2, y2))
+                if cropped.mode not in ("RGB", "L"):
+                    cropped = cropped.convert("RGB")
+                cropped.thumbnail((target_size, target_size), Image.Resampling.LANCZOS)
+                Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+                cropped.save(output_path, quality=95)
+                return True
+        except Exception as e:
+            logging.error(f"Failed to crop center region for {image_path}: {e}")
+            return False

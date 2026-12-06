@@ -1,6 +1,6 @@
 # WingScribe 配置指南
 
-核对日期：2026-12-05。以下以代码实际读取为准；表中数值是配置示例，不保证所有缺省回退相同。系统主要使用 `config/` 目录下的两个 YAML 文件进行配置：
+核对日期：2026-12-06。以下以代码实际读取为准；表中数值是配置示例，不保证所有缺省回退相同。系统主要使用 `config/` 目录下的两个 YAML 文件进行配置：
 
 1.  `settings.yaml`: 主配置文件，包含路径、处理逻辑和应用行为设置。
 2.  `secrets.yaml`: 安全配置文件，用于存储 API 密钥（此文件不会被 Git 追踪）。
@@ -77,8 +77,10 @@ paths:
 | `device` | 硬件加速。选项: `auto` (自动检测 CUDA / Apple Silicon MPS / CPU), `cuda` (NVIDIA GPU), `mps` (Apple Silicon GPU), `cpu`。 | `auto` |
 | `yolo_model` | YOLO 检测模型路径，不作跨模型性能保证。 | `data/models/yolo26n.pt` |
 | `confidence_threshold` | **检测**鸟类目标的最低置信度 (0-1)。 | `0.5` |
+| `fallback_detect_imgsz` | 常规尺寸未检测到鸟类时自动提高输入分辨率复检（设为 `0` 关闭）。 | `1280` |
+| `no_detection_policy` | YOLO 仍未检出鸟类时的策略：`record_with_hint`（原图安全入库并生成中心 60% 区域 AI 参考候选，不计入图鉴与输出目录）、`record_only`（仅入库待标注）或 `skip`（旧行为直接跳过）。 | `record_with_hint` |
 | `blur_threshold` | 拉普拉斯方差阈值。仅在 `legacy_reject` 下用于跳过模糊图片；小于等于 0 时该模式不计算质量。 | `40.0` |
-| `quality_mode` | 质量处理模式。`legacy_reject` 保持原有模糊过滤；`score_only` 只计算质量指标而不跳过；`disabled` 关闭质量计算。 | `legacy_reject` |
+| `quality_mode` | 质量处理模式。`score_only` 全部入库并记录质量分供排序筛选；`legacy_reject` 保持旧版模糊过滤；`disabled` 关闭质量计算。 | `score_only` |
 | `target_size` | 识别前裁切图的缩放尺寸 (像素)。 | `640` |
 | `crop_padding` | 在检测到的鸟类方框周围额外保留的像素。 | `200` |
 
@@ -177,8 +179,10 @@ processing:
   device: "auto"
   yolo_model: "yolo26n.pt"
   confidence_threshold: 0.5
+  fallback_detect_imgsz: 1280
+  no_detection_policy: "record_with_hint"
   blur_threshold: 40.0
-  quality_mode: "legacy_reject"
+  quality_mode: "score_only"
   target_size: 640
   crop_padding: 200
 
@@ -224,8 +228,10 @@ processing:
   device: "auto"
   yolo_model: "yolo26n.pt"
   confidence_threshold: 0.5
+  fallback_detect_imgsz: 1280
+  no_detection_policy: "record_with_hint"
   blur_threshold: 40.0
-  quality_mode: "legacy_reject"
+  quality_mode: "score_only"
   target_size: 640
   crop_padding: 200
 

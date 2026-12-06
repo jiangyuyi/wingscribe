@@ -128,6 +128,29 @@ assert.equal(elements['progress-percent'].textContent, '40%');
 assert.equal(elements['progress-text'].textContent, '2/5');
 applyTaskStatus({{task_id:'one',state:'stopping',is_running:true,phase:'scanning',processed:0,total:0}}, fakeDoc);
 assert.match(elements['task-state'].textContent, /正在.*停止/);
+const summaryChildren = [];
+const summaryClasses = new Set(['d-none']);
+globalThis.WS = {{ el: (tag, props, text) => ({{ tag, props, text }}) }};
+const summaryDoc = {{
+    getElementById(id) {{
+        if (id === 'task-summary') {{
+            return {{
+                classList: {{
+                    add(c) {{ summaryClasses.add(c); }},
+                    remove(c) {{ summaryClasses.delete(c); }},
+                }},
+                replaceChildren(...nodes) {{ summaryChildren.splice(0, summaryChildren.length, ...nodes); }},
+            }};
+        }}
+        return fakeDoc.getElementById(id);
+    }},
+}};
+applyTaskStatus({{
+    task_id:'one',state:'completed',is_running:false,phase:'processing',processed:5,total:5,
+    summary:{{succeeded:2,no_detection:3,quality_filtered:0,skipped:0,failed:0}}
+}}, summaryDoc);
+assert.equal(summaryClasses.has('d-none'), false);
+assert.deepEqual(summaryChildren.map((n) => n.text), ['检出归档 2', '未检出待标注 3', '模糊跳过 0', '跳过重复/拒绝 0', '失败 0']);
 '''
     path = tmp_path / 'progress-ui.cjs'
     path.write_text(script, encoding='utf-8')

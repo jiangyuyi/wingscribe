@@ -28,7 +28,15 @@ def get_stats(get_db_conn):
     try:
         cursor.execute("SELECT COUNT(*) FROM photos")
         total_photos = cursor.fetchone()[0]
-        cursor.execute("SELECT COUNT(DISTINCT scientific_name) FROM photos")
+        cursor.execute(
+            """
+            SELECT COUNT(DISTINCT scientific_name) FROM photos
+            WHERE scientific_name IS NOT NULL
+              AND TRIM(scientific_name) != ''
+              AND scientific_name NOT IN ('Uncertain', 'NoDetection')
+              AND COALESCE(label_source, 'automatic') != 'no_detection'
+            """
+        )
         total_species = cursor.fetchone()[0]
     except Exception:
         total_photos = 0

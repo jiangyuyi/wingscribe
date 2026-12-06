@@ -3,6 +3,8 @@ from typing import Dict, List
 
 from .taxonomy_catalogue import current_release
 
+NON_SPECIES_SCI_NAMES = frozenset({"", "Uncertain", "NoDetection"})
+
 
 class PhotoRepository:
     """Read/write repository for `photos` and `scan_history`."""
@@ -51,13 +53,63 @@ class PhotoRepository:
         keys = ", ".join(record.keys())
         placeholders = ", ".join(["?"] * len(record))
         cursor = conn.execute(f"INSERT INTO photos ({keys}) VALUES ({placeholders})", tuple(record.values()))
-        if record.get("scientific_name"):
-            self._update_species_stats_conn(conn, record["scientific_name"])
+        sci_name = (record.get("scientific_name") or "").strip()
+        if sci_name not in NON_SPECIES_SCI_NAMES and record.get("label_source") != "no_detection":
+            self._update_species_stats_conn(conn, sci_name)
         return cursor.lastrowid
 
     def add_photo_record(self, record: Dict):
         with self._operation_connection(write=True) as conn:
             return self.insert_photo_record_conn(conn, self.prepare_photo_record(conn, record))
+
+    def upsert_no_detection_photo(self, record: Dict):
+        """Insert or refresh a `no_detection` gallery placeholder without creating duplicates."""
+        with self._operation_connection(write=True) as conn:
+            prepared = self.prepare_photo_record(conn, record)
+            orig = prepared.get("original_path") or ""
+            existing = conn.execute(
+                "SELECT id, label_source FROM photos WHERE original_path = ? ORDER BY id DESC",
+                (orig,),
+            ).fetchall() if orig else []
+            placeholder = next((r for r in existing if r["label_source"] == "no_detection"), None)
+            if placeholder is not None:
+                conn.execute(
+                    """
+                    UPDATE photos
+                    SET file_hash = ?, captured_date = ?, location_tag = ?,
+                        quality_score = ?, quality_details_json = ?,
+                        width = ?, height = ?, candidates_json = ?,
+                        taxonomy_version = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        prepared.get("file_hash"),
+                        prepared.get("captured_date"),
+                        prepared.get("location_tag"),
+                        prepared.get("quality_score"),
+                        prepared.get("quality_details_json"),
+                        prepared.get("width"),
+                        prepared.get("height"),
+                        prepared.get("candidates_json"),
+                        prepared.get("taxonomy_version"),
+                        placeholder["id"],
+                    ),
+                )
+                return placeholder["id"]
+            if existing:
+                return existing[0]["id"]
+            return self.insert_photo_record_conn(conn, prepared)
+
+    def delete_no_detection_placeholder(self, original_path: str) -> int:
+        if not original_path:
+            return 0
+        norm = self._to_storage_original_path(original_path)
+        with self._operation_connection(write=True) as conn:
+            cursor = conn.execute(
+                "DELETE FROM photos WHERE original_path = ? AND label_source = 'no_detection'",
+                (norm,),
+            )
+            return cursor.rowcount
 
     def update_photo_species(self, photo_id: int, scientific_name: str, chinese_name: str) -> None:
         with self._operation_connection(write=True) as conn:
@@ -77,9 +129,9 @@ class PhotoRepository:
                 (scientific_name, chinese_name, taxonomy_version, photo_id),
             )
 
-            if old_sci_name:
+            if old_sci_name and old_sci_name.strip() not in NON_SPECIES_SCI_NAMES:
                 self._update_species_stats_conn(conn, old_sci_name)
-            if scientific_name:
+            if scientific_name and scientific_name.strip() not in NON_SPECIES_SCI_NAMES:
                 self._update_species_stats_conn(conn, scientific_name)
 
     def add_scan_history(self, record: Dict) -> None:

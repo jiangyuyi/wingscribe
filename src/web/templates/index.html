@@ -24,10 +24,11 @@
                 </div>
 
                 <div id="status-pills" class="btn-group btn-group-sm" role="group" aria-label="识别状态筛选">
-                    <button type="button" class="btn btn-outline-secondary active" data-status="">全部</button>
-                    <button type="button" class="btn btn-outline-warning" data-status="uncertain">待确认</button>
-                    <button type="button" class="btn btn-outline-info" data-status="unverified">未人工核验</button>
-                    <button type="button" class="btn btn-outline-success" data-status="verified">已确认</button>
+                    <button type="button" class="btn btn-outline-secondary active" data-status="" title="显示全部已入库照片（含 AI 识别、待确认、未检出和已人工确认）">全部</button>
+                    <button type="button" class="btn btn-outline-warning" data-status="uncertain" title="AI 置信度低于阈值，建议优先人工复核">待确认</button>
+                    <button type="button" class="btn btn-outline-secondary" data-status="no_detection" title="YOLO 未检测到鸟类的原图，不计入图鉴与输出目录，选定鸟种后自动归档">未检出</button>
+                    <button type="button" class="btn btn-outline-info" data-status="unverified" title="尚未经人工确认的照片（含 AI 自动识别、待确认与未检出）">未人工核验</button>
+                    <button type="button" class="btn btn-outline-success" data-status="verified" title="已经人工确认或修正的最终归档结果">已确认</button>
                 </div>
             </div>
 
@@ -40,6 +41,7 @@
                 </button>
             </div>
         </div>
+        <div id="status-filter-hint" class="small ws-muted mb-2">当前筛选：全部已入库照片（含 AI 识别、待确认、未检出与已人工确认）</div>
 
         <form id="filter-form" class="row g-2 align-items-center">
             <div class="col-md-4 col-lg-3">
@@ -189,7 +191,8 @@
                         </div>
 
                         <div id="lb-candidates-box" class="border-top pt-2 d-none" style="border-color: var(--ws-border) !important;">
-                            <div class="small fw-semibold mb-2">🤖 AI 候选鸟种</div>
+                            <div class="small fw-semibold mb-1">🤖 AI 候选鸟种</div>
+                            <div id="lb-candidates-hint" class="small text-info mb-2 d-none"></div>
                             <div id="lb-candidates-list" class="d-flex flex-column gap-1 small"></div>
                         </div>
                     </aside>
@@ -212,7 +215,7 @@
             </div>
             <div class="modal-body">
                 <div id="ai-candidates-section" class="mb-3 d-none">
-                    <div class="small ws-muted mb-2">AI 候选列表（点击直接应用）：</div>
+                    <div id="ai-candidates-hint" class="small ws-muted mb-2">AI 候选列表（点击直接应用）：</div>
                     <div id="ai-candidates-list" class="list-group"></div>
                     <hr>
                 </div>
@@ -237,5 +240,5 @@
 {% endblock %}
 
 {% block extra_scripts %}
-<script src="/lib/js/gallery.js?v=20261205-2"></script>
+<script src="/lib/js/gallery.js?v=20261206-1"></script>
 {% endblock %}

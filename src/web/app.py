@@ -291,7 +291,12 @@ class WebRuntime:
                 query_parts.append('(primary_bird_cn LIKE ? OR scientific_name LIKE ? OR location_tag LIKE ? OR captured_date LIKE ?)')
                 params.extend([f"%{q}%", f"%{q}%", f"%{q}%", f"%{q}%"])
 
-            if filter == 'uncertain':
+            if filter == 'no_detection':
+                query_parts.append(
+                    "(label_source = 'no_detection' OR scientific_name = 'NoDetection' "
+                    "OR primary_bird_cn = '未检测到鸟类')"
+                )
+            elif filter == 'uncertain':
                 query_parts.append('(primary_bird_cn = ? OR scientific_name = ?)')
                 params.extend(['待确认鸟种', 'Uncertain'])
 
@@ -609,9 +614,36 @@ class WebRuntime:
         )
 
 
+    def _resolve_source_structure(self, original_path: str | None) -> str:
+        if not original_path:
+            return "."
+        orig_path_obj = Path(original_path)
+        for src in self.config.get('paths', {}).get('sources', []):
+            try:
+                src_path = Path(src['path']).resolve()
+                if src_path in orig_path_obj.parents:
+                    rel = orig_path_obj.parent.relative_to(src_path)
+                    return str(rel).replace('\\', '/')
+            except Exception:
+                continue
+        return "."
+
+    @staticmethod
+    def _unique_output_path(candidate: Path, current_path: Path | None = None) -> Path:
+        final_path = candidate
+        if final_path.exists() and (current_path is None or final_path.resolve() != current_path.resolve()):
+            stem = final_path.stem
+            suffix = final_path.suffix or ".jpg"
+            counter = 1
+            while final_path.exists():
+                final_path = final_path.with_name(f"{stem}_{counter}{suffix}")
+                counter += 1
+        return final_path
+
     def update_label(self, req: UpdateLabelRequest):
         manager = self.create_db_manager()
         moved_from = None
+        copied_from_original = False
         photo = {}
         final_processed_path = None
         try:
@@ -679,63 +711,56 @@ class WebRuntime:
 
             processed_path = photo.get('file_path')
             final_processed_path = processed_path
+            out_conf = self.config.get('paths', {}).get('output', {})
+            template = out_conf.get('structure_template', "")
+            output_root_raw = out_conf.get('root_dir', '') or self.processed_dir
 
-            if processed_path and os.path.exists(processed_path):
-                out_conf = self.config.get('paths', {}).get('output', {})
-                template = out_conf.get('structure_template', "")
+            has_processed_file = bool(processed_path and os.path.exists(processed_path))
+            should_materialize_new = (
+                not has_processed_file
+                and bool(photo.get('original_path') and os.path.exists(photo['original_path']))
+                and bool(output_root_raw)
+            )
+            should_rename_existing = (
+                has_processed_file
+                and any(x in template for x in ["{species_cn}", "{species_sci}", "{confidence}"])
+            )
 
-                if any(x in template for x in ["{species_cn}", "{species_sci}", "{confidence}"]):
-                    source_structure = "."
-                    if photo.get('original_path'):
-                        orig_path_obj = Path(photo['original_path'])
-                        sources = self.config.get('paths', {}).get('sources', [])
-                        for src in sources:
-                            try:
-                                src_path = Path(src['path']).resolve()
-                                if src_path in orig_path_obj.parents:
-                                    rel = orig_path_obj.parent.relative_to(src_path)
-                                    source_structure = str(rel).replace('\\', '/')
-                                    break
-                            except Exception:
-                                continue
+            if should_materialize_new or should_rename_existing:
+                effective_template = template or "{source_structure}/{filename}_{species_cn}_{confidence}"
+                gen_meta = {
+                    'captured_date': photo['captured_date'],
+                    'location_tag': photo['location_tag'],
+                    'primary_bird_cn': req.chinese_name,
+                    'scientific_name': req.scientific_name,
+                    'confidence_score': 1.0,
+                    'source_structure': self._resolve_source_structure(photo.get('original_path')),
+                }
+                generator = PathGenerator(
+                    template=effective_template,
+                    output_root=str(Path(output_root_raw)),
+                )
+                orig_filename = Path(photo['original_path']).name if photo.get('original_path') else photo.get('filename')
+                new_path = generator.generate_path(gen_meta, orig_filename)
 
-                    gen_meta = {
-                        'captured_date': photo['captured_date'],
-                        'location_tag': photo['location_tag'],
-                        'primary_bird_cn': req.chinese_name,
-                        'scientific_name': req.scientific_name,
-                        'confidence_score': 1.0,
-                        'source_structure': source_structure
-                    }
-
-                    output_root_raw = out_conf.get('root_dir', '') or self.processed_dir
-                    generator = PathGenerator(
-                        template=template,
-                        output_root=str(Path(output_root_raw))
-                    )
-
-                    orig_filename = photo.get('filename')
-                    if photo.get('original_path'):
-                        orig_filename = Path(photo['original_path']).name
-
-                    new_path = generator.generate_path(gen_meta, orig_filename)
-                    if Path(new_path).resolve() != Path(processed_path).resolve():
-                        new_path.parent.mkdir(parents=True, exist_ok=True)
-
-                        final_path = new_path
-                        if final_path.exists() and final_path.resolve() != Path(processed_path).resolve():
-                            stem = final_path.stem
-                            counter = 1
-                            while final_path.exists():
-                                final_path = final_path.with_name(f"{stem}_{counter}.jpg")
-                                counter += 1
-
-                        shutil.move(processed_path, final_path)
-                        moved_from = processed_path
-                        final_processed_path = str(final_path)
-                        stored_processed_path = manager.to_storage_processed_path(str(final_path))
-                        stored_filename = final_path.name
-                        logger.info(f"Renamed file to: {final_path}")
+                if should_materialize_new:
+                    final_path = self._unique_output_path(new_path)
+                    final_path.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(photo['original_path'], final_path)
+                    copied_from_original = True
+                    final_processed_path = str(final_path)
+                    stored_processed_path = manager.to_storage_processed_path(str(final_path))
+                    stored_filename = final_path.name
+                    logger.info(f"Archived full image for manual label: {final_path}")
+                elif Path(new_path).resolve() != Path(processed_path).resolve():
+                    final_path = self._unique_output_path(new_path, Path(processed_path))
+                    final_path.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.move(processed_path, final_path)
+                    moved_from = processed_path
+                    final_processed_path = str(final_path)
+                    stored_processed_path = manager.to_storage_processed_path(str(final_path))
+                    stored_filename = final_path.name
+                    logger.info(f"Renamed file to: {final_path}")
 
             if final_processed_path and os.path.exists(final_processed_path):
                 if not self.exif_writer.write_metadata(final_processed_path, tags):
@@ -800,6 +825,11 @@ class WebRuntime:
         except HTTPException:
             raise
         except Exception as e:
+            if copied_from_original and final_processed_path and os.path.exists(final_processed_path):
+                try:
+                    os.remove(final_processed_path)
+                except Exception as cleanup_error:
+                    logger.error(f"Failed to roll back copied file: {cleanup_error}")
             if moved_from and final_processed_path and os.path.exists(final_processed_path) and not os.path.exists(moved_from):
                 try:
                     shutil.move(final_processed_path, moved_from)

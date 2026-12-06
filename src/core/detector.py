@@ -123,12 +123,36 @@ class BirdDetector:
             self._model = YOLO(self.model_path)
         logging.info(f"YOLO detector initialized on {self.device}")
 
-    def detect(self, image_path: str, confidence: float | None = None):
+    def detect(
+        self,
+        image_path: str,
+        confidence: float | None = None,
+        imgsz: int | None = None,
+    ):
         """
         Detect birds in the image.
         """
         with self._inference_lock:
-            return self._detect_locked(image_path, confidence=confidence)
+            return self._detect_locked(image_path, confidence=confidence, imgsz=imgsz)
+
+    def detect_with_fallback(
+        self,
+        image_path: str,
+        confidence: float | None = None,
+        fallback_imgsz: int | None = 1280,
+    ):
+        """Detect birds at default size first, retrying at `fallback_imgsz` only on miss."""
+        boxes = self.detect(image_path, confidence=confidence)
+        if not boxes and fallback_imgsz and int(fallback_imgsz) > 0:
+            boxes = self.detect(image_path, confidence=confidence, imgsz=int(fallback_imgsz))
+            if boxes:
+                logging.info(
+                    "Fallback YOLO imgsz=%s recovered %d bird(s) in %s",
+                    int(fallback_imgsz),
+                    len(boxes),
+                    os.path.basename(str(image_path)),
+                )
+        return boxes
 
     def detect_boxes(
         self,

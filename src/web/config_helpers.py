@@ -132,6 +132,22 @@ def get_config_definition():
                     "max": 1.0,
                 },
                 {
+                    "key": "fallback_detect_imgsz",
+                    "label": "漏检高分辨率复检尺寸",
+                    "description": "首次检测未找到鸟类时提高输入分辨率重试（默认 1280，填 0 关闭）",
+                    "type": "int",
+                    "default": 1280,
+                    "min": 0,
+                },
+                {
+                    "key": "no_detection_policy",
+                    "label": "未检出鸟类处理方式",
+                    "description": "record_with_hint（安全入库并附中心区域参考候选）/ record_only（仅入库待标注）/ skip（跳过不入库）",
+                    "type": "select",
+                    "options": ["record_with_hint", "record_only", "skip"],
+                    "default": "record_with_hint",
+                },
+                {
                     "key": "blur_threshold",
                     "label": "模糊阈值",
                     "description": "legacy_reject 模式下低于此值的照片会被跳过",
@@ -141,10 +157,10 @@ def get_config_definition():
                 {
                     "key": "quality_mode",
                     "label": "质量处理模式",
-                    "description": "兼容过滤、仅记录质量分或完全关闭质量计算",
+                    "description": "score_only（默认，仅记录质量分不跳过）、legacy_reject（兼容过滤）或 disabled（关闭计算）",
                     "type": "select",
-                    "options": ["legacy_reject", "score_only", "disabled"],
-                    "default": "legacy_reject",
+                    "options": ["score_only", "legacy_reject", "disabled"],
+                    "default": "score_only",
                 },
                 {
                     "key": "target_size",

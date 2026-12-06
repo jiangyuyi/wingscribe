@@ -1,6 +1,6 @@
 # 项目状态与后续路线
 
-更新日期：2026-12-05。此页只维护当前真实状态、已知边界与分阶段规划；历史实施日志与早期研究均已移入 `docs/archive/`（并在 Git 标签 `archive/pre-cleanup-2026-11-30` 保留全量快照）。
+更新日期：2026-12-06。此页只维护当前真实状态、已知边界与分阶段规划；历史实施日志与早期研究均已移入 `docs/archive/`（并在 Git 标签 `archive/pre-cleanup-2026-11-30` 保留全量快照）。
 
 ## 已完成的重构基础（Phase 0–2）
 
@@ -46,6 +46,10 @@
 - **4.0.0 正式发布准备（已完成）**：
   - 将 `pyproject.toml`、`uv.lock`、`installer/locks/manifest.json`、Inno 安装器及 CI 工作流版本统一升级至 `4.0.0`，新增中英文 `docs/releases/4.0.0.md` 并对齐全站版本引用。
   - 将安装器内嵌 Microsoft Visual C++ x64 运行库固定摘要从 `14.51.36247` 更新为微软当前签名版本 `14.52.37029`（`Valid` 微软数字签名校验通过），修复此前 `v3.0.2` 安装器 CI 在 `prepare_vcredist.ps1` 处失败的问题。
+- **4.1.0 漏检召回与安全入库升级（已完成）**：
+  - 新增 `BirdDetector.detect_with_fallback()`（`fallback_detect_imgsz: 1280`，仅在首次 `640` 检出为空时复检一次），并默认将 `processing.quality_mode` 调整为 `score_only`。
+  - 新增 `processing.no_detection_policy: record_with_hint`（支持 `record_with_hint` / `record_only` / `skip`）：未检出原图安全入库且附中心 60% 区域 AI 参考候选，严格排除出 `species_stats` 与鸟种图鉴，人工选种后自动复制完整原图归档并写元数据。
+  - 图库 `/` 状态栏增加「未检出」筛选与悬停/动态说明文本，`/admin` 新增实时及重启可恢复的任务结果分类统计（`summary`）。
 
 ## 关键里程碑与提交索引（Phase 0–4）
 

@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "sha256": {
-    "uv.lock": "2abb524eb889f6273f846490e108d9c376dfb4fe04599fa75378ca2ba905d0cf",
-    "pyproject.toml": "61b40154cb8d743bfdbd9f3b5eed19df1e84b7165fba1d0e0dde2aa17e2cbefd",
+    "uv.lock": "4ce46771f693199b7a5dba394a8602000e8ffb1648903d38a134cf0f60a10008",
+    "pyproject.toml": "d73fa7fd4df8d487ea61ea4b859ec3ab61dc6a2c93503d848fbf2ab4bdbf6b65",
     "installer/locks/cpu.txt": "73ffe4be44fbf676d081e6481ac6815f71b46a3cc4c68504083cf1620b2f0975",
     "installer/locks/cu128.txt": "42005d8ec14bde2c803ddca65bbd9a3e1e2b527ec9db71694ff9d8c040706570"
   }

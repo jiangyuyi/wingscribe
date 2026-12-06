@@ -1,4 +1,4 @@
-# WingScribe 4.0.0 user guide
+# WingScribe 4.1.0 user guide
 
 [English README](../../README.en.md) · [中文文档总览](../README.md)
 
@@ -6,7 +6,7 @@ Follow [Install on Windows](#install-on-windows) for a new installation, or [Upg
 
 ## Install on Windows
 
-Download the files from the [4.0.0 release](https://github.com/jiangyuyi/wingscribe/releases/tag/v4.0.0). The CPU edition is one EXE. The GPU edition contains the EXE and all `WingScribe-Setup-GPU-4.0.0-N.bin` parts. Keep the original names and put the parts in one directory. The accompanying `.sha256.json` for your edition lists each file's size and SHA-256 (`Get-FileHash -Algorithm SHA256 <filename>` in PowerShell).
+Download the files from the [4.1.0 release](https://github.com/jiangyuyi/wingscribe/releases/tag/v4.1.0). The CPU edition is one EXE. The GPU edition contains the EXE and all `WingScribe-Setup-GPU-4.1.0-N.bin` parts. Keep the original names and put the parts in one directory. The accompanying `.sha256.json` for your edition lists each file's size and SHA-256 (`Get-FileHash -Algorithm SHA256 <filename>` in PowerShell).
 
 Run the EXE. Setup includes embedded Python, ExifTool, and YOLO26n weights. It checks directory write permissions directly on the directory page and verifies Microsoft Visual C++ x64 v14 runtime (`14.51.36247` tested minimum), prompting interactively if missing.
 
@@ -16,7 +16,7 @@ Start WingScribe from the desktop or Start menu shortcut. Your default browser o
 
 1. Stop active processing and culling tasks, then close WingScribe and any process using its database. Record your `settings.yaml`, `secrets.yaml`, output directory, and SQLite database paths.
 2. Back up configuration files and your SQLite database outside the installation directory. Back up photo sources separately.
-3. Install 4.0.0 into a **new, empty directory** (when upgrading 3.0.x, install the same CPU or GPU variant after backing up). If setup detects a legacy uninstall log, pick a fresh directory.
+3. Install 4.1.0 into a **new, empty directory** (when upgrading 3.0.x/4.0.0, install the same CPU or GPU variant after backing up). If setup detects a legacy uninstall log, pick a fresh directory.
 4. For a fresh start, keep the prefilled per-user database path (`%LOCALAPPDATA%\WingScribe\data\wingscribe.db`) and test on a small copy folder first.
 5. To keep historical labels:
    - From **2.3.1 or older IOC databases**: run the preview and `migrate_avilist.py --apply` flow in [Species catalogue and migration](#species-catalogue-and-migration).
@@ -101,7 +101,7 @@ Open **选片** (`/culling`) from the gallery. Pick an enabled source and option
 
 ## Species catalogue and migration
 
-WingScribe 4.0.0 defaults to **AviList v2026** (11,172 species; see [avilist-v2026.json](../../data/references/avilist-v2026.json)) and restores **Avibase China filtering** (**1,539 species** combining CN, Taiwan, Hong Kong, and Macau checklists; see [china-avilist-v2026.json](../../data/references/china-avilist-v2026.json)).
+WingScribe 4.1.0 defaults to **AviList v2026** (11,172 species; see [avilist-v2026.json](../../data/references/avilist-v2026.json)) and restores **Avibase China filtering** (**1,539 species** combining CN, Taiwan, Hong Kong, and Macau checklists; see [china-avilist-v2026.json](../../data/references/china-avilist-v2026.json)).
 
 - `recognition.region_filter: auto` uses global candidates if a photo's location text matches the foreign dictionary (`config/dictionaries/foreign_countries.txt`), and China candidates otherwise (including blank/Unknown). `china` forces China; `global` or legacy `null` forces all 11,172 species. Regional restriction applies only to `local` inference (`dongniao` rejects `china`/`auto` explicitly).
 - Previewing regional recheck on an existing DB (read-only): `python -m scripts.preview_regional_recheck --database data/db/wingscribe.db --output data/backups/regional-preview.json` (on installed Windows runtime: `.\python\python.exe scripts/preview_regional_recheck.py ...`).

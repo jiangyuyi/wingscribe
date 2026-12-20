@@ -16,7 +16,6 @@ data/evaluation/
 *.whl
 config/secrets.yaml
 config/settings.yaml
-.claude/
 nul
 
 # Test generated files

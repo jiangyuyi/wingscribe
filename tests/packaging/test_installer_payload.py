@@ -14,7 +14,7 @@ def repo(tmp_path, monkeypatch):
         (tmp_path/directory).mkdir()
     (tmp_path/'src/main.py').write_text('app')
     (tmp_path/'docs/start.md').write_text('instructions')
-    inputs = ['README.md','CLAUDE.md','pyproject.toml','uv.lock']
+    inputs = ['README.md','pyproject.toml','uv.lock']
     inputs += ['config/'+p for p in payload.CONFIG_FILES]
     inputs += ['scripts/'+p for p in payload.RUNTIME_SCRIPTS]
     inputs += ['installer/scripts/'+p for p in payload.STARTUP_SCRIPTS]

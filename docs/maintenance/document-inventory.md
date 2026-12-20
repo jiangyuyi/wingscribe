@@ -30,7 +30,6 @@
 | `docs/release-checklist-gpu.md` | 删除旧文件：GPU 专项并入 docs/development/release-checklist.md |
 | `installer/assets/README.md` | 删除旧文件：未引用的占位素材要求删除，实际图标来源写入 installer/README.md |
 | `README.md` | 缩减为项目入口，操作步骤移入 user/；移除虚假仓库 URL、重复命令及未验证能力承诺 |
-| `CLAUDE.md` | 收敛为 AGENTS 和现行文档导航 |
 | `.context/activeContext.md` | 移除与最终 embedded Python 方案冲突的重建 venv 临时上下文，保留状态入口；历史演进见归档 progress |
 | `.context/progress.md` | 原文归档，原位置只保留导航 |
 | `installer/README.md` | 保留原位；纠正 iscc 版本参数、加入统一验收与实际素材说明 |
@@ -43,7 +42,7 @@
 - `data/species_check.txt`、`data/coverage_report.txt` 为数据/历史报告；`data/processed/test.txt` 为输出测试文件，均不作现行指南、不改动。
 - `.test-cache-inaturalist/README.md` 为测试缓存自述，`.pytest_cache/`、`htmlcov/`、`evaluation_results/` 为生成物；保留、不纳入手写指南。
 - `src/web/templates/*.html` 是应用模板；`venv/`、安装构建目录、第三方运行时中的说明/许可证属于依赖或生成物，不迁移。
-- `.claude/`、`.deploy_config/`、`.codex-tmp/` 为工具/本地运行配置或临时内容，不公开其中配置和执行痕迹。
+- `.deploy_config/`、`.codex-tmp/` 为工具/本地运行配置或临时内容，不公开其中配置和执行痕迹。
 - 截图保留在 `docs/screenshots/`；AI 导出的 HTML 与配套资源按原字节整体归档。
 
 ## 核验发现

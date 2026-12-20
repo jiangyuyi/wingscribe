@@ -75,7 +75,6 @@ Source: "build-gpu\payload-manifest.json"; DestDir: "{app}"; Flags: ignoreversio
 Source: "build-gpu\pyproject.toml"; DestDir: "{app}"; Flags: ignoreversion; Components: main
 Source: "build-gpu\uv.lock"; DestDir: "{app}"; Flags: ignoreversion; Components: main
 Source: "build-gpu\README.md"; DestDir: "{app}"; Flags: ignoreversion; Components: main
-Source: "build-gpu\CLAUDE.md"; DestDir: "{app}"; Flags: ignoreversion; Components: main
 Source: "build-gpu\requirements.txt"; DestDir: "{app}"; Flags: ignoreversion; Components: main
 
 [Files]

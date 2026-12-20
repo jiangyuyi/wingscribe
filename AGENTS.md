@@ -48,3 +48,11 @@ For PRs, include:
 - Linked issue/task (if any).
 - Test evidence (`python -m pytest` output or equivalent).
 - Screenshots for `src/web/templates/*` or UI behavior changes.
+
+## Documentation Navigation
+- Documentation index: [docs/README.md](docs/README.md)
+- Architecture & data flow: [docs/development/architecture.md](docs/development/architecture.md)
+- Current status & roadmap: [docs/development/status.md](docs/development/status.md)
+- Development, testing & doc maintenance: [docs/development/contributing.md](docs/development/contributing.md)
+
+Do not duplicate model versions, settings tables, or task progress here. Historical AI conversations and archived plans under `docs/archive/` are preserved as evidence only, not active operating instructions.

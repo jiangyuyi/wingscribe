@@ -74,7 +74,6 @@ Source: "build-cpu\payload-manifest.json"; DestDir: "{app}"; Flags: ignoreversio
 Source: "build-cpu\pyproject.toml"; DestDir: "{app}"; Flags: ignoreversion; Components: main
 Source: "build-cpu\uv.lock"; DestDir: "{app}"; Flags: ignoreversion; Components: main
 Source: "build-cpu\README.md"; DestDir: "{app}"; Flags: ignoreversion; Components: main
-Source: "build-cpu\CLAUDE.md"; DestDir: "{app}"; Flags: ignoreversion; Components: main
 Source: "build-cpu\requirements.txt"; DestDir: "{app}"; Flags: ignoreversion; Components: main
 
 [Files]

@@ -80,7 +80,7 @@ def payload_files(root: Path, mode: str):
         files['scripts/'+name] = root/'installer/scripts'/name
     for name in REFERENCE_FILES:
         files['data/references/'+name] = root/'data/references'/name
-    for name in ('README.md', 'CLAUDE.md', 'pyproject.toml', 'uv.lock'):
+    for name in ('README.md', 'pyproject.toml', 'uv.lock'):
         files[name] = root/name
     files['requirements.txt'] = root/'installer/locks'/('cpu.txt' if mode=='cpu' else 'cu128.txt')
     files['installer-format.txt'] = root/'installer/installer-format.txt'
